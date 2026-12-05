@@ -45,6 +45,36 @@ def test_truncate_middle_keeps_head_and_tail(tmp_path):
     assert mod.truncate_middle("short", 50, None) == "short"
 
 
+def test_terminal_output_text_removes_controls_and_redrawn_frames(tmp_path):
+    mod = load_runtime(tmp_path / "s")
+    assert mod.terminal_output_text("\x1b[31mred\x1b[0m plain") == "red plain"
+    assert mod.terminal_output_text("\x1b]8;;https://example.com\x07link\x1b]8;;\x07") == "link"
+    assert mod.terminal_output_text("progress 1%\r\x1b[2Kdone\n") == "done\n"
+    assert mod.terminal_output_text("abc\rXY\x1b[Kdone") == "XYdone"
+    assert mod.terminal_output_text("one\r\ntwo") == "one\ntwo"
+    assert mod.terminal_output_text("abc\b\bX") == "aXc"
+    assert mod.terminal_output_text("a\x00b") == "ab"
+
+
+@pytest.mark.parametrize(("controls", "escaped"), [("remove", False), ("keep", True)])
+def test_bash_output_is_sanitized_but_raw_output_is_kept(tmp_path, controls, escaped):
+    command = "python -c \"import sys; sys.stdout.write(chr(27)+'[31mred'+chr(27)+'[0m\\n')\""
+    srv = FakeResponses([[call("bash", 1, command=command)], [say("done")]])
+    try:
+        h = make_session(tmp_path, srv.url, tool_output_terminal_controls=controls)
+        assert load_runtime(h).Agent(h).run() == 0
+    finally:
+        srv.close()
+    out = next(i["output"] for i in transcript(h) if i.get("type") == "function_call_output")
+    assert "red" in out and ("\x1b" in out) is escaped
+    journal = (h / "log" / "journal.jsonl").read_text(encoding="utf-8")
+    result = next(json.loads(line) for line in journal.splitlines() if '"tool_result"' in line)
+    assert (result["shown_chars"] == result["chars"]) is escaped
+    assert result["shown_chars"] <= result["chars"]
+    raw = next((h / "log" / "outputs").iterdir()).read_bytes()
+    assert b"\x1b[31m" in raw
+
+
 def test_loop_runs_bash_then_finishes_and_carries_reasoning(tmp_path):
     srv = FakeResponses([
         [say("Let me create the file."), call("bash", 1, command="echo hello > hello.txt && cat hello.txt && ls")],
