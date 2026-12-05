@@ -17,7 +17,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
 
 uv tool install --upgrade --python 3.12 $spec
 if ($LASTEXITCODE -ne 0) {
-    throw "uv tool install failed; Freehand was not installed. Git may be required to fetch $spec."
+    throw "uv tool install failed; Freehand was not installed. Git may be required to fetch the source."
 }
 
 $binDir = try { (uv tool dir --bin).Trim() } catch { "$env:USERPROFILE\.local\bin" }
