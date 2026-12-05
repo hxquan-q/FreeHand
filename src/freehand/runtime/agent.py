@@ -208,6 +208,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "workdir": "/app",
     "bash_timeout_s": 120,
     "tool_output_max_chars": 40000,
+    "tool_output_terminal_controls": "remove",
     "image_max_bytes": 4000000,
     "status_line": True,
     "max_turns": 1000,
@@ -245,6 +246,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "bash_timeout_s": "default seconds before a bash command is killed (bash may pass timeout_s per call)",
         "tool_output_max_chars": "a tool result longer than this is truncated in the middle in the transcript; "
                                  "the full text is saved under log/outputs/",
+        "tool_output_terminal_controls": "remove | keep: remove terminal colour/control sequences and redrawn progress "
+                                         "frames before a bash result enters the transcript; raw output stays saved",
         "image_max_bytes": "largest image file attached from the person's message (pasted, dropped or named)",
         "status_line": "append a one-line status (turn, context size, tokens, cost, elapsed) after every turn",
         "max_turns": "maximum loop iterations per run or user message; null = unlimited",
@@ -551,6 +554,93 @@ def truncate_middle(text: str, limit: int, full_path: str | None) -> str:
     removed = len(text) - head - tail
     where = f"; full output: {full_path}" if full_path else ""
     return text[:head] + f"\n…[{removed} chars truncated{where}]…\n" + text[-tail:]
+
+
+ANSI_SEQUENCE = re.compile(
+    r"\x1b\[[0-?]*[ -/]*[@-~]"                       # CSI: colour, cursor movement, erasure
+    r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)"         # OSC: hyperlinks and window titles
+    r"|\x1b[()][0-~]"                                # character-set selections such as ESC(B
+    r"|\x1b[@-_]"                                    # two-byte terminal controls
+)
+CONTROL_CHARACTER = re.compile(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]")
+ERASE_LINE = re.compile(r"\x1b\[(?:0|1|2)?K")
+LINE_CONTROL = re.compile(r"[\x01-\x08\x0b-\x1f\x7f]")
+
+
+def terminal_line(line: str) -> str:
+    """The final text control sequences leave in one terminal line."""
+    cut = -1
+    marker_len = 0
+    for marker in ("\r\x1b[K", "\r\x1b[0K", "\r\x1b[2K"):
+        at = line.rfind(marker)
+        if at > cut:
+            cut, marker_len = at, len(marker)
+    if cut >= 0:
+        line = line[cut + marker_len:]
+    if "\r" not in line and "\b" not in line and not ERASE_LINE.search(line):
+        return CONTROL_CHARACTER.sub("", ANSI_SEQUENCE.sub("", line))
+    cells: list[str] = []
+    pos = 0
+
+    def write_text(part: str) -> None:
+        nonlocal pos
+        if not part:
+            return
+        if pos > len(cells):
+            cells.extend(" " * (pos - len(cells)))
+        if pos < len(cells):
+            overlap = min(len(part), len(cells) - pos)
+            cells[pos:pos + overlap] = part[:overlap]
+            cells.extend(part[overlap:])
+        else:
+            cells.extend(part)
+        pos += len(part)
+
+    def feed_text(part: str) -> None:
+        nonlocal pos
+        start = 0
+        for control in LINE_CONTROL.finditer(part):
+            write_text(part[start:control.start()])
+            ch = control.group(0)
+            if ch == "\r":
+                pos = 0
+            elif ch == "\b":
+                pos = max(0, pos - 1)
+            start = control.end()
+        write_text(part[start:])
+
+    at = 0
+    for match in ANSI_SEQUENCE.finditer(line):
+        feed_text(line[at:match.start()])
+        sequence = match.group(0)
+        if sequence.startswith("\x1b[") and sequence.endswith("G"):
+            try:
+                pos = max(0, int(sequence[2:-1] or "1") - 1)
+            except ValueError:
+                pos = 0
+        elif sequence.startswith("\x1b[") and sequence.endswith("K"):
+            mode = sequence[2:-1] or "0"
+            if mode == "0":
+                del cells[pos:]
+            elif mode == "1":
+                for i in range(min(pos + 1, len(cells))):
+                    cells[i] = " "
+            elif mode == "2":
+                cells.clear()
+        at = match.end()
+    feed_text(line[at:])
+    return "".join(cells)
+
+
+def terminal_output_text(text: str) -> str:
+    """Text as a terminal finally shows it, without control bytes that only cost context tokens."""
+    text = text.replace("\r\n", "\n")
+    lines = []
+    for line in text.split("\n"):
+        if "\x1b" in line or "\r" in line or "\b" in line or CONTROL_CHARACTER.search(line):
+            line = terminal_line(line)
+        lines.append(line)
+    return "\n".join(lines)
 
 
 class ModelError(Exception):
@@ -1558,8 +1648,12 @@ class Agent:
         text = raw.decode("utf-8", errors="replace")
         prefix = f"$ {cmd}\n"
         text = text[len(prefix):] if text.startswith(prefix) else text
+        raw_chars = len(text)
+        if self.cfg.get("tool_output_terminal_controls") != "keep":
+            text = terminal_output_text(text)
         self.meta["bash_calls"] += 1
-        self.journal("tool_result", tool="bash", exit_code=rc, killed=killed, duration_s=round(dur, 1), chars=len(text), output=str(outfile))
+        self.journal("tool_result", tool="bash", exit_code=rc, killed=killed, duration_s=round(dur, 1), chars=raw_chars,
+                     shown_chars=len(text), output=str(outfile))
         shown = truncate_middle(text, int(self.cfg.get("tool_output_max_chars") or 40000), str(outfile))
         tail = f"[killed after {timeout}s timeout]" if killed else f"[exit {rc}, {dur:.1f}s]"
         return (shown.rstrip("\n") + "\n" if shown.strip() else "") + tail
