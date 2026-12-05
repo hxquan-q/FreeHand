@@ -95,6 +95,9 @@ jobs:
         run: |
           npm run bundle:cli
           extra=""
+          if [ '${{ runner.os }}' != 'macOS' ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_ID APPLE_API_ISSUER APPLE_API_KEY
+          fi
           if [ '${{ inputs.allow_unsigned }}' = 'true' ]; then
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_API_KEY_ID APPLE_API_ISSUER
             if [ '${{ runner.os }}' = 'macOS' ]; then
