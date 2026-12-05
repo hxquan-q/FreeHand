@@ -138,6 +138,21 @@ def test_bash_persistent_powershell_falls_back_for_exit_statements(tmp_path):
     assert "before" in out and "after" not in out and "[exit 7" in out
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows persistent PowerShell Console fallback")
+def test_bash_persistent_powershell_falls_back_for_console_api(tmp_path):
+    command = "[Console]::WriteLine('console-fallback')"
+    srv = FakeResponses([[call("bash", 1, command=command)], [say("done")]])
+    try:
+        h = make_session(tmp_path, srv.url, powershell_persistent=True)
+        agent = load_runtime(h).Agent(h)
+        assert agent.run() == 0
+        assert agent._powershell_runner is None
+    finally:
+        srv.close()
+    out = next(i["output"] for i in transcript(h) if i.get("type") == "function_call_output")
+    assert "console-fallback" in out and "[exit 0" in out
+
+
 def test_loop_runs_bash_then_finishes_and_carries_reasoning(tmp_path):
     srv = FakeResponses([
         [say("Let me create the file."), call("bash", 1, command="echo hello > hello.txt && cat hello.txt && ls")],

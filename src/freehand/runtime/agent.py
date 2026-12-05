@@ -253,8 +253,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "tool_output_compact_tests": "when an over-long result would be truncated, replace verbose passed pytest lines "
                                      "with a count and the saved-output path; failures and warnings stay verbatim",
         "powershell_persistent": "experimental Windows mode: reuse one hidden PowerShell host with a fresh runspace "
-                                 "per command, reducing startup latency; commands using `exit` still start a separate "
-                                 "process because runspaces cannot observe that keyword's exit code",
+                                 "per command, reducing startup latency; commands using `exit` or .NET Console output "
+                                 "still start a separate process because runspaces cannot fully reproduce those semantics",
         "image_max_bytes": "largest image file attached from the person's message (pasted, dropped or named)",
         "status_line": "append a one-line status (turn, context size, tokens, cost, elapsed) after every turn",
         "max_turns": "maximum loop iterations per run or user message; null = unlimited",
@@ -1634,7 +1634,7 @@ class Agent:
         t1 = now()
         script_file = None
         persistent = (_shellcmd.windows() and bool(self.cfg.get("powershell_persistent"))
-                      and not _shellcmd.uses_exit_statement(cmd))
+                      and not _shellcmd.uses_exit_statement(cmd) and not _shellcmd.uses_console_api(cmd))
         try:
             with open(outfile, "wb") as f:
                 f.write(f"$ {cmd}\n".encode())

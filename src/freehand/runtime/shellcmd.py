@@ -65,6 +65,7 @@ POWERSHELL_RUNNER = r'''
 $stdin = [Console]::OpenStandardInput()
 $stdout = [Console]::OpenStandardOutput()
 $utf8 = [System.Text.UTF8Encoding]::new($false)
+[Console]::SetOut([System.IO.TextWriter]::Null)
 $initialValues = [System.Environment]::GetEnvironmentVariables('Process')
 $initialEnv = @{}
 foreach ($key in @($initialValues.Keys)) { $initialEnv[$key] = $initialValues[$key] }
@@ -177,6 +178,12 @@ while ($true) {
 
 
 EXIT_STATEMENT = re.compile(r"(?:^|[;{}\r\n])\s*exit(?:\s+[^\s;{}\r\n]+)?\s*(?=$|[;}\r\n])", re.IGNORECASE)
+CONSOLE_API = re.compile(r"\[(?:system\.)?console\]\s*::", re.IGNORECASE)
+
+
+def uses_console_api(command: str) -> bool:
+    """Whether *command* visibly writes through .NET Console rather than PowerShell's output streams."""
+    return bool(CONSOLE_API.search(command))
 
 
 def uses_exit_statement(command: str) -> bool:

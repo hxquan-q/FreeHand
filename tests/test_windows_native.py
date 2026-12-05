@@ -59,6 +59,7 @@ def test_windows_persistent_powershell_isolates_commands_and_preserves_results(t
         assert cwd == str(tmp_path).lower()
         text = runner.run("Write-Host hostout; Write-Warning warnout", 20)[0].decode("utf-8", "replace")
         assert "hostout" in text and "warnout" in text
+        assert runner.run("[Console]::WriteLine('console-swallowed')", 20)[1] == 0
         assert runner.run("exit 7", 20) == (b"", 7)
     finally:
         runner.close()
