@@ -51,6 +51,7 @@ def test_terminal_output_text_removes_controls_and_redrawn_frames(tmp_path):
     assert mod.terminal_output_text("\x1b]8;;https://example.com\x07link\x1b]8;;\x07") == "link"
     assert mod.terminal_output_text("progress 1%\r\x1b[2Kdone\n") == "done\n"
     assert mod.terminal_output_text("abc\rXY\x1b[Kdone") == "XYdone"
+    assert mod.terminal_output_text("abc\x1b[1GXY\x1b[Kdone") == "XYdone"
     assert mod.terminal_output_text("one\r\ntwo") == "one\ntwo"
     assert mod.terminal_output_text("abc\b\bX") == "aXc"
     assert mod.terminal_output_text("a\x00b") == "a\x00b"

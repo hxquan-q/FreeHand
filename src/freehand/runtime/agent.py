@@ -585,6 +585,8 @@ def terminal_line(line: str) -> str:
         nonlocal pos
         if not part:
             return
+        if pos > len(cells):
+            cells.extend(" " * (pos - len(cells)))
         if pos < len(cells):
             overlap = min(len(part), len(cells) - pos)
             cells[pos:pos + overlap] = part[:overlap]
@@ -610,7 +612,12 @@ def terminal_line(line: str) -> str:
     for match in ANSI_SEQUENCE.finditer(line):
         feed_text(line[at:match.start()])
         sequence = match.group(0)
-        if sequence.startswith("\x1b[") and sequence.endswith("K"):
+        if sequence.startswith("\x1b[") and sequence.endswith("G"):
+            try:
+                pos = max(0, int(sequence[2:-1] or "1") - 1)
+            except ValueError:
+                pos = 0
+        elif sequence.startswith("\x1b[") and sequence.endswith("K"):
             mode = sequence[2:-1] or "0"
             if mode == "0":
                 del cells[pos:]
