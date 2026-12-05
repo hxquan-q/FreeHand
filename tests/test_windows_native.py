@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 
@@ -71,3 +72,10 @@ def test_windows_integrated_terminal_runs_powershell(tmp_path):
     while time.time() < deadline and terminal.process.poll() is None:
         time.sleep(0.05)
     assert terminal.process.poll() is not None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows PowerShell resolution")
+def test_windows_powershell_comes_from_system32_not_the_project():
+    shell = shellcmd.shell_path().lower()
+    assert shell.endswith(r"\system32\windowspowershell\v1.0\powershell.exe")
+    assert Path(shell).is_absolute()

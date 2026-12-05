@@ -34,7 +34,10 @@ def shell_name() -> str:
 
 def shell_path() -> str:
     if windows():
-        return os.environ.get("FREEHAND_POWERSHELL") or shutil.which("powershell") or "powershell.exe"
+        if os.environ.get("FREEHAND_POWERSHELL"):
+            return os.environ["FREEHAND_POWERSHELL"]
+        root = Path(os.environ.get("SystemRoot") or r"C:\Windows")
+        return str(root / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
     return shutil.which("bash") or shutil.which("sh") or "bash"
 
 
