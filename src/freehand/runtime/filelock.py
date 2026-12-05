@@ -18,6 +18,24 @@ else:
     msvcrt = None  # type: ignore[assignment]
 
 
+def _open(path: Path) -> Any:
+    if msvcrt is None:
+        return open(path, "a+b")
+    # FILE_SHARE_DELETE lets a locked session folder move; Python's normal open() does not share deletion on Windows.
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = kernel32.CreateFileW(str(path), 0x80000000 | 0x40000000, 0x1 | 0x2 | 0x4, None, 4, 0x80, None)
+    invalid = ctypes.c_void_p(-1).value
+    if handle in (None, invalid):
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_APPEND)
+    except BaseException:
+        kernel32.CloseHandle(handle)
+        raise
+    return os.fdopen(fd, "a+b")
+
+
 def acquire(stream: Any, *, blocking: bool = True, shared: bool = False) -> None:
     """Lock the first byte of *stream*, or raise BlockingIOError when non-blocking and already locked."""
     if msvcrt is not None:
@@ -64,7 +82,7 @@ def is_locked(path: Path) -> bool:
 @contextlib.contextmanager
 def locked(path: Path, *, blocking: bool = True, shared: bool = False) -> Iterator[Any]:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a+b") as stream:
+    with _open(path) as stream:
         acquire(stream, blocking=blocking, shared=shared)
         try:
             yield stream
