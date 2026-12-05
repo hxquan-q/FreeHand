@@ -6,7 +6,8 @@ const { createUpdates, publishedReleases, latestRelease, installerURL, prepareMa
 const base = "https://github.com/microsoft/FreeHand/releases";
 function release(version = "0.2.0", changes = {}) {
   const names = [`Freehand-${version}-arm64.dmg`, `Freehand-${version}.dmg`, `Freehand-${version}.AppImage`,
-    `freehand-desktop_${version}_amd64.deb`, `freehand-desktop-${version}.x86_64.rpm`];
+    `freehand-desktop_${version}_amd64.deb`, `freehand-desktop-${version}.x86_64.rpm`,
+    `Freehand-${version}-win-x64.exe`];
   return { tag_name: `v${version}`, draft: false, prerelease: true,
     assets: names.map((name) => ({ name, browser_download_url: `${base}/download/v${version}/${name}` })), ...changes };
 }
@@ -21,7 +22,7 @@ function fixture(options = {}) {
     calls.push(["check"]);
     return { updateInfo: { version: "0.2.0", freehandMacSigned: true,
       files: ["Freehand-0.2.0-arm64-mac.zip", "Freehand-0.2.0-mac.zip", "Freehand-0.2.0.AppImage",
-        "freehand-desktop_0.2.0_amd64.deb"].map((url) => ({ url, sha512: "fixture-hash" })) } };
+        "freehand-desktop_0.2.0_amd64.deb", "Freehand-0.2.0-win-x64.exe"].map((url) => ({ url, sha512: "fixture-hash" })) } };
   };
   engine.downloadUpdate = async () => { calls.push(["download"]); };
   engine.quitAndInstall = (...args) => { calls.push(["quit", ...args]); };
@@ -74,6 +75,7 @@ test("manual links select the exact architecture and package, never arbitrary as
   assert.ok(installerURL(release(), "linux", "x64", "deb").endsWith("_amd64.deb"));
   assert.ok(installerURL(release(), "linux", "x64", "AppImage").endsWith(".AppImage"));
   assert.ok(installerURL(release(), "linux", "x64", "rpm").endsWith(".x86_64.rpm"));
+  assert.ok(installerURL(release(), "win32", "x64", "nsis").endsWith("-win-x64.exe"));
   assert.equal(installerURL(release(), "linux", "arm64"), null);
   const malicious = release();
   malicious.assets.forEach((asset) => { asset.browser_download_url = "https://example.invalid/installer"; });
@@ -185,6 +187,14 @@ test("a signed client refuses automatic installation of an unsigned target or mi
     assert.equal(f.count("download"), 0); assert.equal(f.count("quit"), 0);
     assert.match(f.calls.find(([name]) => name === "dialog")[1].buttons[0], /download/);
   }
+});
+
+test("Windows x64 NSIS uses the native updater", async () => {
+  const f = fixture({ platform: "win32", arch: "x64", packageType: "nsis" });
+  f.answers.push(0, 0);
+  await f.check();
+  assert.equal(f.count("download"), 1);
+  assert.equal(f.count("quit"), 1);
 });
 
 test("Linux AppImage and deb use native updates; stable clients opt out of prereleases", async () => {
