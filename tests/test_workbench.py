@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 from urllib.parse import quote
 
@@ -372,6 +374,15 @@ def test_git_commit_branch_remote_configuration_and_history(client):
     assert not get(client, "git", sid)[1]["remotes"]
     assert post(client, "git", sid, action="remote-add", name="bad", url="ext::echo bad", confirm=True)[0] == 400
     assert post(client, "git", sid, action="push")[0] == 400  # no network operation without an explicit user action
+
+
+def test_open_folder_uses_the_windows_shell(client, monkeypatch):
+    sid = create(client)
+    opened = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(os, "startfile", lambda path: opened.append(path), raising=False)
+    assert post(client, "open-folder", sid)[0] == 200
+    assert opened == [client.hub.cwd]
 
 
 def test_editor_argv_and_busy_folder_writes(client, monkeypatch):
