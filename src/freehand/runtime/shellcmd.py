@@ -278,15 +278,26 @@ class PowerShellRunner:
         cleanup_invocation(self.script_file)
         self.script_file = None
 
-    def run(self, command: str, timeout: int) -> tuple[bytes, int]:
+    def run(self, command: str, timeout: int, start_lock: Any = None, start_check: Any = None) -> tuple[bytes, int]:
         """Run *command* in a fresh runspace. On timeout the runner is killed; the next call starts another one."""
         with self.lock:
             self._ensure()
             assert self.proc is not None and self.proc.stdin is not None and self.results is not None
-            try:
+
+            def send() -> None:
+                if start_check is not None:
+                    start_check()
                 payload = command.encode("utf-8")
+                assert self.proc is not None and self.proc.stdin is not None
                 self.proc.stdin.write(struct.pack("<I", len(payload)) + payload)
                 self.proc.stdin.flush()
+
+            try:
+                if start_lock is None:
+                    send()
+                else:
+                    with start_lock:
+                        send()
                 kind, output, rc = self.results.get(timeout=timeout)
             except queue.Empty:
                 self._kill()

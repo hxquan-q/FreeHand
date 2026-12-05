@@ -109,6 +109,13 @@ def test_windows_persistent_powershell_cancellation_recovers(tmp_path):
     try:
         assert runner.run("Write-Output 'warm'", 20)[1] == 0
 
+        def rejected() -> None:
+            raise RuntimeError("canceled before dispatch")
+
+        with pytest.raises(RuntimeError, match="canceled before dispatch"):
+            runner.run("Write-Output 'never'", 20, start_lock=threading.Lock(), start_check=rejected)
+        assert runner.run("Write-Output 'still-idle'", 20)[1] == 0
+
         def sleeping() -> None:
             try:
                 runner.run("Start-Sleep 30", 30)

@@ -1651,7 +1651,8 @@ class Agent:
                         _shellcmd.kill_process_tree(p)
                     killed = False
                     try:
-                        payload, rc = runner.run(cmd, timeout)
+                        payload, rc = runner.run(cmd, timeout, start_lock=self._cancel_lock,
+                                                 start_check=self._check_cancel)
                         f.write(payload)
                     except KeyboardInterrupt:
                         runner.kill()
