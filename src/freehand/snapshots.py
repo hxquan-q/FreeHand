@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from freehand.runtime import filelock
+from freehand.runtime import filelock, shellcmd
 
 TIMEOUT_S = 30
 # Left out of snapshots: a file larger than this (data, media, archives: rarely what a turn edits, and copying them
@@ -90,7 +90,7 @@ class Snapshots:
                 out = subprocess.run(
                     [*GIT, f"--git-dir={self.git_dir}", f"--work-tree={self.workdir}", *IDENTITY, *args],
                     cwd=self.workdir, capture_output=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S,
-                    env=env)
+                    env=env, **shellcmd.hidden_kwargs())
         except FileNotFoundError:
             raise SnapshotError("git is not installed") from None
         except subprocess.TimeoutExpired:
@@ -129,7 +129,7 @@ class Snapshots:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         try:
             out = subprocess.run([*GIT, "rev-parse", "--git-common-dir"], cwd=self.workdir, capture_output=True,
-                                 text=True, timeout=TIMEOUT_S, env=env)
+                                 text=True, timeout=TIMEOUT_S, env=env, **shellcmd.hidden_kwargs())
         except (OSError, subprocess.SubprocessError):
             return
         common = out.stdout.strip() if out.returncode == 0 else ""
@@ -142,7 +142,8 @@ class Snapshots:
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
         try:
             return subprocess.run([*GIT, "rev-parse", "--verify", "-q", "HEAD"], cwd=self.workdir / path,
-                                  capture_output=True, timeout=TIMEOUT_S, env=env).returncode == 0
+                                  capture_output=True, timeout=TIMEOUT_S, env=env,
+                                  **shellcmd.hidden_kwargs()).returncode == 0
         except (OSError, subprocess.SubprocessError):
             return False
 
