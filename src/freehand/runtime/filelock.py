@@ -24,6 +24,8 @@ def _open(path: Path) -> Any:
     # FILE_SHARE_DELETE lets a locked session folder move; Python's normal open() does not share deletion on Windows.
     import ctypes
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateFileW.restype = ctypes.c_void_p
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
     handle = kernel32.CreateFileW(str(path), 0x80000000 | 0x40000000, 0x1 | 0x2 | 0x4, None, 4, 0x80, None)
     invalid = ctypes.c_void_p(-1).value
     if handle in (None, invalid):
