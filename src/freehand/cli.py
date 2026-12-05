@@ -49,8 +49,10 @@ GOOGLE_SERVICES = {"vertex": ("Google Vertex AI", providers.CHAT),
                    "vertex-claude": ("Vertex AI Claude", providers.ANTHROPIC)}
 UNTRUSTED_HEADLESS = ("This folder is not trusted, so its AGENTS.md and project skills are left out. To load them, "
                       "run `freehand` here once and trust the folder.")
+CHECK_COMMAND = "echo freehand-check; cat check_token.txt" if sys.platform == "win32" else \
+    "echo freehand-check && cat check_token.txt"
 CHECK_TASK = ("This is a connectivity check of the Freehand harness. Call the bash tool with command "
-              "'echo freehand-check && cat check_token.txt' right now, then reply with its output.")
+              f"'{CHECK_COMMAND}' right now, then reply with its output.")
 
 
 def reasoning_round_trip(token: str, model: str, api_base: str) -> tuple[bool, str]:
