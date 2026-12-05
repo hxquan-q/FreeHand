@@ -9,6 +9,21 @@ const el = (tag, cls, text) => {
   if (text !== undefined) node.textContent = text;
   return node;
 };
+function animationFrameCoalesced(fn) {
+  let frame = 0;
+  const run = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      fn();
+    });
+  };
+  run.cancel = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+  };
+  return run;
+}
 const ICONS = {
   menu: "M4 7h16M4 12h16M4 17h16", more: "M5 12h.01M12 12h.01M19 12h.01", send: "M12 19V5M5 12l7-7 7 7",
   moreVertical: "M12 5h.01M12 12h.01M12 19h.01", overview: "M5 4h14v16H5zM8 8h8M8 12h8M8 16h5",
@@ -1398,9 +1413,10 @@ function showPicture(url, title) {
     img.addEventListener("error", () => {
       if (alive) stage.replaceChildren(el("p", "picture-error", "Could not load this image."));
     }, { once: true });
-    const resize = new ResizeObserver(paint);
+    const paintFrame = animationFrameCoalesced(() => { if (alive) paint(); });
+    const resize = new ResizeObserver(paintFrame);
     resize.observe(stage);
-    cleanup = () => { alive = false; resize.disconnect(); pointers.clear(); };
+    cleanup = () => { alive = false; paintFrame.cancel(); resize.disconnect(); pointers.clear(); };
     paint();
     img.src = url;
   }, "picture").finally(() => cleanup());
@@ -2433,7 +2449,8 @@ function initPanelResize() {
       });
     }
   }, true);
-  const resized = new ResizeObserver(() => { restoreReading(reading); reading = readingPosition(); });
+  const restoreFrame = animationFrameCoalesced(() => { restoreReading(reading); reading = readingPosition(); });
+  const resized = new ResizeObserver(restoreFrame);
   resized.observe(log);
 }
 

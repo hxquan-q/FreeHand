@@ -633,6 +633,34 @@ def test_shift_enter_in_a_list_starts_the_next_item(tmp_path):
                    None]                                               # inside the marker: a plain new line
 
 
+def test_animation_frame_coalescing_runs_once_per_frame_and_can_cancel():
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    app = (Path(server.__file__).parent / "web" / "app.js").read_text(encoding="utf-8")
+    fn = app[app.index("function animationFrameCoalesced"):app.index("\nconst ICONS")]
+    script = "var frames = [];\n" \
+        "function requestAnimationFrame(cb) { frames.push(cb); return frames.length; }\n" \
+        "function cancelAnimationFrame(id) { frames[id - 1] = null; }\n" + fn + """
+let count = 0;
+const run = animationFrameCoalesced(() => count++);
+run(); run();
+const scheduled = frames.length;
+frames.shift()();
+run(); run();
+const second = frames.length;
+frames.shift()();
+const cancelled = animationFrameCoalesced(() => count += 10);
+cancelled(); cancelled.cancel();
+frames.shift()?.();
+console.log(JSON.stringify({scheduled, count, second, pending: frames.length}));
+"""
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out == {"scheduled": 1, "count": 2, "second": 1, "pending": 0}
+
+
 def test_resizeobserver_loop_noise_is_the_only_benign_interface_error():
     import shutil
     import subprocess
