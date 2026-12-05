@@ -48,6 +48,7 @@ def test_truncate_middle_keeps_head_and_tail(tmp_path):
 def test_terminal_output_text_removes_controls_and_redrawn_frames(tmp_path):
     mod = load_runtime(tmp_path / "s")
     assert mod.terminal_output_text("\x1b[31mred\x1b[0m plain") == "red plain"
+    assert mod.terminal_output_text("\x1b(B\x1b[minfo") == "info"
     assert mod.terminal_output_text("\x1b]8;;https://example.com\x07link\x1b]8;;\x07") == "link"
     assert mod.terminal_output_text("progress 1%\r\x1b[2Kdone\n") == "done\n"
     assert mod.terminal_output_text("abc\rXY\x1b[Kdone") == "XYdone"

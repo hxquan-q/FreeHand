@@ -559,6 +559,7 @@ def truncate_middle(text: str, limit: int, full_path: str | None) -> str:
 ANSI_SEQUENCE = re.compile(
     r"\x1b\[[0-?]*[ -/]*[@-~]"                       # CSI: colour, cursor movement, erasure
     r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)"         # OSC: hyperlinks and window titles
+    r"|\x1b[()][0-~]"                                # character-set selections such as ESC(B
     r"|\x1b[@-_]"                                    # two-byte terminal controls
 )
 CONTROL_CHARACTER = re.compile(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]")
