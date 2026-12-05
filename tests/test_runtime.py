@@ -53,7 +53,8 @@ def test_terminal_output_text_removes_controls_and_redrawn_frames(tmp_path):
     assert mod.terminal_output_text("abc\rXY\x1b[Kdone") == "XYdone"
     assert mod.terminal_output_text("one\r\ntwo") == "one\ntwo"
     assert mod.terminal_output_text("abc\b\bX") == "aXc"
-    assert mod.terminal_output_text("a\x00b") == "ab"
+    assert mod.terminal_output_text("a\x00b") == "a\x00b"
+    assert mod.terminal_output_text("one.txt\x00two.txt\x00") == "one.txt\x00two.txt\x00"
 
 
 @pytest.mark.parametrize(("controls", "escaped"), [("remove", False), ("keep", True)])

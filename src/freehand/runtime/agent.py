@@ -561,9 +561,9 @@ ANSI_SEQUENCE = re.compile(
     r"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|$)"         # OSC: hyperlinks and window titles
     r"|\x1b[@-_]"                                    # two-byte terminal controls
 )
-CONTROL_CHARACTER = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+CONTROL_CHARACTER = re.compile(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]")
 ERASE_LINE = re.compile(r"\x1b\[(?:0|1|2)?K")
-LINE_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+LINE_CONTROL = re.compile(r"[\x01-\x08\x0b-\x1f\x7f]")
 
 
 def terminal_line(line: str) -> str:
