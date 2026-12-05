@@ -1004,9 +1004,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for fname in ("auth.json", "web.json"):
         fp = home / fname
         if fp.exists():
-            mode = stat.S_IMODE(fp.stat().st_mode)
-            safe = (mode & 0o077) == 0
-            row(safe, fname, f"mode {oct(mode)}" + ("" if safe else f" (too open; run `chmod 600 {fp}`)"))
+            if shellcmd.windows():
+                row(True, fname, "Windows ACL")
+            else:
+                mode = stat.S_IMODE(fp.stat().st_mode)
+                safe = (mode & 0o077) == 0
+                row(safe, fname, f"mode {oct(mode)}" + ("" if safe else f" (too open; run `chmod 600 {fp}`)"))
     # 4. Proxy & tools
     proxies = [f"{k}={_os.environ[k]}" for k in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY")
                if _os.environ.get(k)]
