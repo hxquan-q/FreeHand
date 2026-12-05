@@ -85,6 +85,7 @@ def run_event(event: str, payload: dict[str, Any], cwd: Path | None = None, *, b
                     done = subprocess.run(
                         argv, stdin=stdin, stdout=stdout, stderr=stderr,
                         timeout=spec["timeout_s"], cwd=str(cwd) if cwd and cwd.is_dir() else None,
+                        **shellcmd.hidden_kwargs(),
                     )
                 finally:
                     shellcmd.cleanup_invocation(script_file)

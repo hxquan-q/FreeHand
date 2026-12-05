@@ -986,7 +986,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     # 1. Git (needed for /undo snapshots and @file indexing)
     git_bin = shutil.which("git")
     if git_bin:
-        ver = subprocess.run([git_bin, "--version"], capture_output=True, text=True, timeout=5).stdout.strip()
+        ver = subprocess.run([git_bin, "--version"], capture_output=True, text=True, timeout=5,
+                             **shellcmd.hidden_kwargs()).stdout.strip()
         row(True, "git", ver)
     else:
         row(None, "git", "not found (/undo snapshots disabled)")
@@ -1003,9 +1004,12 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     for fname in ("auth.json", "web.json"):
         fp = home / fname
         if fp.exists():
-            mode = stat.S_IMODE(fp.stat().st_mode)
-            safe = (mode & 0o077) == 0
-            row(safe, fname, f"mode {oct(mode)}" + ("" if safe else f" (too open; run `chmod 600 {fp}`)"))
+            if shellcmd.windows():
+                row(True, fname, "Windows ACL")
+            else:
+                mode = stat.S_IMODE(fp.stat().st_mode)
+                safe = (mode & 0o077) == 0
+                row(safe, fname, f"mode {oct(mode)}" + ("" if safe else f" (too open; run `chmod 600 {fp}`)"))
     # 4. Proxy & tools
     proxies = [f"{k}={_os.environ[k]}" for k in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY")
                if _os.environ.get(k)]
@@ -1101,7 +1105,7 @@ def cmd_gc(args: argparse.Namespace) -> int:
                     continue
             if not dry and shutil.which("git") and (repo / "HEAD").exists():
                 subprocess.run(["git", f"--git-dir={repo}", "gc", "--auto", "--quiet"],
-                               capture_output=True, timeout=60)
+                               capture_output=True, timeout=60, **shellcmd.hidden_kwargs())
     # 5. Rotated web.log.*
     for old_log in sorted(home.glob("web.log.*")):
         remove(old_log, old_log.name)

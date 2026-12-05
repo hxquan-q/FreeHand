@@ -633,6 +633,22 @@ def test_shift_enter_in_a_list_starts_the_next_item(tmp_path):
                    None]                                               # inside the marker: a plain new line
 
 
+def test_resizeobserver_loop_noise_is_the_only_benign_interface_error():
+    import shutil
+    import subprocess
+    from pathlib import Path
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    app = (Path(server.__file__).parent / "web" / "app.js").read_text(encoding="utf-8")
+    fn = app[app.index("function benignInterfaceError"):app.index("\n\nwindow.addEventListener")]
+    script = fn + "\nconsole.log(JSON.stringify([" \
+        "benignInterfaceError('ResizeObserver loop completed with undelivered notifications.')," \
+        "benignInterfaceError('ResizeObserver loop limit exceeded')," \
+        "benignInterfaceError('TypeError: nope')]))"
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out == [True, True, False]
+
+
 def test_a_reply_branches_into_a_new_chat_that_holds_the_conversation_up_to_it(project):
     srv = FakeResponses([[say("One.")], [say("Two.")], [say("Three.")], [say("Branch answer.")]])
     try:

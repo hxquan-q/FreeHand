@@ -79,3 +79,11 @@ def test_windows_powershell_comes_from_system32_not_the_project():
     shell = shellcmd.shell_path().lower()
     assert shell.endswith(r"\system32\windowspowershell\v1.0\powershell.exe")
     assert Path(shell).is_absolute()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows console-window suppression")
+def test_windows_background_processes_are_hidden():
+    flags = shellcmd.process_kwargs()["creationflags"]
+    assert flags & subprocess.CREATE_NO_WINDOW
+    assert flags & subprocess.CREATE_NEW_PROCESS_GROUP
+    assert shellcmd.hidden_kwargs()["creationflags"] == subprocess.CREATE_NO_WINDOW

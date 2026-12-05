@@ -65,17 +65,25 @@ def cleanup_invocation(path: Path | None) -> None:
             pass
 
 
+def hidden_kwargs() -> dict[str, Any]:
+    """No transient console window for a helper process launched by a GUI or background service."""
+    if windows():
+        return {"creationflags": subprocess.CREATE_NO_WINDOW}
+    return {}
+
+
 def process_kwargs() -> dict[str, Any]:
     """A separate process group/session, so timeout and cancellation do not reach the harness itself."""
     if windows():
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
     return {"start_new_session": True}
 
 
 def detached_kwargs() -> dict[str, Any]:
     """A child that is not taken down with its parent process group."""
     if windows():
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS |
+                subprocess.CREATE_NO_WINDOW}
     return {"start_new_session": True}
 
 
@@ -97,7 +105,7 @@ def kill_process_tree(proc: subprocess.Popen) -> None:
         if proc.poll() is None:
             try:
                 subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"], stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, **hidden_kwargs())
             except (OSError, subprocess.SubprocessError):
                 try:
                     proc.kill()

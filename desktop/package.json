@@ -9,7 +9,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "smoke": "FREEHAND_DESKTOP_SMOKE=1 electron .",
+    "smoke": "node scripts/smoke.js",
     "app": "npm run bundle:cli && node scripts/dev-app.js",
     "dist": "npm run bundle:cli && electron-builder",
     "bundle:cli": "node scripts/bundle-cli.js",
