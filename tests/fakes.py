@@ -146,7 +146,7 @@ def expected_prompt(h: Path, image_part: str = "an input_image part") -> str:
 
 
 def transcript(h: Path):
-    return json.loads((h / "transcript.json").read_text())["items"]
+    return json.loads((h / "transcript.json").read_text(encoding="utf-8"))["items"]
 
 
 def meta(h: Path):

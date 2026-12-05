@@ -210,6 +210,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "tool_output_max_chars": 40000,
     "tool_output_terminal_controls": "remove",
     "tool_output_compact_tests": True,
+    "powershell_persistent": False,
     "image_max_bytes": 4000000,
     "status_line": True,
     "max_turns": 1000,
@@ -251,6 +252,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
                                          "frames before a bash result enters the transcript; raw output stays saved",
         "tool_output_compact_tests": "when an over-long result would be truncated, replace verbose passed pytest lines "
                                      "with a count and the saved-output path; failures and warnings stay verbatim",
+        "powershell_persistent": "experimental Windows mode: reuse one hidden PowerShell host with a fresh runspace "
+                                 "per command, reducing startup latency; commands using `exit` still start a separate "
+                                 "process because runspaces cannot observe that keyword's exit code",
         "image_max_bytes": "largest image file attached from the person's message (pasted, dropped or named)",
         "status_line": "append a one-line status (turn, context size, tokens, cost, elapsed) after every turn",
         "max_turns": "maximum loop iterations per run or user message; null = unlimited",
@@ -878,6 +882,7 @@ class Agent:
         except Exception:  # noqa: BLE001
             self.user = "the current user"
         self.provider: Any = _providers.get(None)
+        self._powershell_runner: Any = None
 
     @property
     def tools(self) -> list[dict[str, Any]]:
@@ -1627,32 +1632,62 @@ class Agent:
             if blocked:
                 return f"bash: blocked by hook: {blocked}"
         t1 = now()
-        argv, script_file = _shellcmd.shell_invocation(cmd)
+        script_file = None
+        persistent = (_shellcmd.windows() and bool(self.cfg.get("powershell_persistent"))
+                      and not _shellcmd.uses_exit_statement(cmd))
         try:
             with open(outfile, "wb") as f:
                 f.write(f"$ {cmd}\n".encode())
                 f.flush()
-                p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, env=env, **_shellcmd.process_kwargs())
-                with self._cancel_lock:
-                    self._proc = p
-                    cancelled = self._cancel.is_set()
-                if cancelled:
-                    _shellcmd.kill_process_tree(p)
-                killed = False
-                try:
-                    rc = p.wait(timeout=timeout)
-                except KeyboardInterrupt:      # the person interrupted: the command's own session never sees Ctrl-C
-                    _shellcmd.kill_process_tree(p)
-                    p.wait()
-                    raise
-                except subprocess.TimeoutExpired:
-                    killed = True
-                    _shellcmd.kill_process_tree(p)
-                    rc = p.wait()
-                finally:
+                if persistent:
+                    if self._powershell_runner is None:
+                        self._powershell_runner = _shellcmd.PowerShellRunner(str(cwd), env)
+                    runner = self._powershell_runner
+                    p = runner.ensure()
                     with self._cancel_lock:
-                        self._proc = None
+                        self._proc = p
+                        cancelled = self._cancel.is_set()
+                    if cancelled and p is not None:
+                        _shellcmd.kill_process_tree(p)
+                    killed = False
+                    try:
+                        payload, rc = runner.run(cmd, timeout)
+                        f.write(payload)
+                    except KeyboardInterrupt:
+                        runner.kill()
+                        raise
+                    except _shellcmd.PowerShellCommandTimeout:
+                        killed = True
+                        rc = 1
+                    except _shellcmd.PowerShellRunnerError as exc:
+                        rc = 1
+                        f.write(f"persistent PowerShell runner failed: {exc}\n".encode())
+                    finally:
+                        with self._cancel_lock:
+                            self._proc = None
+                else:
+                    argv, script_file = _shellcmd.shell_invocation(cmd)
+                    p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
+                                         stdin=subprocess.DEVNULL, env=env, **_shellcmd.process_kwargs())
+                    with self._cancel_lock:
+                        self._proc = p
+                        cancelled = self._cancel.is_set()
+                    if cancelled:
+                        _shellcmd.kill_process_tree(p)
+                    killed = False
+                    try:
+                        rc = p.wait(timeout=timeout)
+                    except KeyboardInterrupt:      # the person interrupted: the command's own session never sees Ctrl-C
+                        _shellcmd.kill_process_tree(p)
+                        p.wait()
+                        raise
+                    except subprocess.TimeoutExpired:
+                        killed = True
+                        _shellcmd.kill_process_tree(p)
+                        rc = p.wait()
+                    finally:
+                        with self._cancel_lock:
+                            self._proc = None
         finally:
             _shellcmd.cleanup_invocation(script_file)
         self._check_cancel()                   # cancel() killed it: the turn ends, the output is not shown to the model
