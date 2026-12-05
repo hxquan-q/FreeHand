@@ -59,6 +59,32 @@ def test_terminal_output_text_removes_controls_and_redrawn_frames(tmp_path):
     assert mod.terminal_output_text("one.txt\x00two.txt\x00") == "one.txt\x00two.txt\x00"
 
 
+def test_compact_passed_pytest_lines_keeps_failures_and_the_summary(tmp_path):
+    mod = load_runtime(tmp_path / "s")
+    lines = [f"tests/test_example.py::test_{i} PASSED [{i:3d}%]\n" for i in range(10)]
+    lines += ["tests/test_example.py::test_bad FAILED [ 90%]\n", "1 failed, 10 passed in 0.1s\n"]
+    compact = mod.compact_passed_pytest_lines("".join(lines), "/tmp/output.txt")
+    assert "10 passed pytest lines omitted; full output: /tmp/output.txt" in compact
+    assert "test_bad FAILED" in compact and "1 failed, 10 passed" in compact
+    assert "test_0 PASSED" not in compact
+    short = "".join(lines[:5]) + "5 passed in 0.1s\n"
+    assert mod.compact_passed_pytest_lines(short, "/tmp/output.txt") == short
+
+
+def test_overlong_verbose_pytest_output_is_compacted_before_truncation(tmp_path):
+    command = ("python -c \"import sys; sys.stdout.write(''.join('tests/t.py::test_%d PASSED [ %d%%]\\n' % (i,i) "
+               "for i in range(30))+'30 passed in 0.1s\\n')\"")
+    srv = FakeResponses([[call("bash", 1, command=command)], [say("done")]])
+    try:
+        h = make_session(tmp_path, srv.url, tool_output_max_chars=1000)
+        assert load_runtime(h).Agent(h).run() == 0
+    finally:
+        srv.close()
+    out = next(i["output"] for i in transcript(h) if i.get("type") == "function_call_output")
+    assert "30 passed pytest lines omitted; full output:" in out
+    assert "test_0 PASSED" not in out and "30 passed in 0.1s" in out and "chars truncated" not in out
+
+
 @pytest.mark.parametrize(("controls", "escaped"), [("remove", False), ("keep", True)])
 def test_bash_output_is_sanitized_but_raw_output_is_kept(tmp_path, controls, escaped):
     command = "python -c \"import sys; sys.stdout.write(chr(27)+'[31mred'+chr(27)+'[0m\\n')\""

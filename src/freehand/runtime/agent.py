@@ -209,6 +209,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "bash_timeout_s": 120,
     "tool_output_max_chars": 40000,
     "tool_output_terminal_controls": "remove",
+    "tool_output_compact_tests": True,
     "image_max_bytes": 4000000,
     "status_line": True,
     "max_turns": 1000,
@@ -248,6 +249,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
                                  "the full text is saved under log/outputs/",
         "tool_output_terminal_controls": "remove | keep: remove terminal colour/control sequences and redrawn progress "
                                          "frames before a bash result enters the transcript; raw output stays saved",
+        "tool_output_compact_tests": "when an over-long result would be truncated, replace verbose passed pytest lines "
+                                     "with a count and the saved-output path; failures and warnings stay verbatim",
         "image_max_bytes": "largest image file attached from the person's message (pasted, dropped or named)",
         "status_line": "append a one-line status (turn, context size, tokens, cost, elapsed) after every turn",
         "max_turns": "maximum loop iterations per run or user message; null = unlimited",
@@ -641,6 +644,26 @@ def terminal_output_text(text: str) -> str:
             line = terminal_line(line)
         lines.append(line)
     return "\n".join(lines)
+
+
+PYTEST_PASSED_LINE = re.compile(r"^\S+::.+\s+PASSED(?:\s+\[\s*\d+%\])?\s*$")
+PYTEST_SUMMARY = re.compile(r"\b\d+ passed\b")
+
+
+def compact_passed_pytest_lines(text: str, full_path: str) -> str:
+    """Replace a wall of passing verbose pytest lines with a count; failures and warnings stay verbatim."""
+    lines = text.splitlines(keepends=True)
+    passed = {i for i, line in enumerate(lines) if PYTEST_PASSED_LINE.match(line)}
+    if len(passed) < 10 or not PYTEST_SUMMARY.search(text):
+        return text
+    first = min(passed)
+    out = []
+    for i, line in enumerate(lines):
+        if i == first:
+            out.append(f"…[{len(passed)} passed pytest lines omitted; full output: {full_path}]…\n")
+        if i not in passed:
+            out.append(line)
+    return "".join(out)
 
 
 class ModelError(Exception):
@@ -1651,10 +1674,13 @@ class Agent:
         raw_chars = len(text)
         if self.cfg.get("tool_output_terminal_controls") != "keep":
             text = terminal_output_text(text)
+        limit = int(self.cfg.get("tool_output_max_chars") or 40000)
+        if self.cfg.get("tool_output_compact_tests", True) and len(text) > limit:
+            text = compact_passed_pytest_lines(text, str(outfile))
         self.meta["bash_calls"] += 1
         self.journal("tool_result", tool="bash", exit_code=rc, killed=killed, duration_s=round(dur, 1), chars=raw_chars,
                      shown_chars=len(text), output=str(outfile))
-        shown = truncate_middle(text, int(self.cfg.get("tool_output_max_chars") or 40000), str(outfile))
+        shown = truncate_middle(text, limit, str(outfile))
         tail = f"[killed after {timeout}s timeout]" if killed else f"[exit {rc}, {dur:.1f}s]"
         return (shown.rstrip("\n") + "\n" if shown.strip() else "") + tail
 
