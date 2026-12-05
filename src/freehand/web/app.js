@@ -257,9 +257,20 @@ const guard = (fn, scoped = false) => async (...args) => {
   }
 };
 
+function benignInterfaceError(message) {
+  return message === "ResizeObserver loop completed with undelivered notifications." ||
+    message === "ResizeObserver loop limit exceeded";
+}
+
 window.addEventListener("error", (event) => {
-  recordDiag("error", event.error?.stack || event.message);
-  notice(`Unexpected interface error: ${event.message || "unknown"}`, { copyDiag: true });
+  const message = event.message || "unknown";
+  if (benignInterfaceError(message)) {
+    recordDiag("resizeobserver", event.error?.stack || message);
+    event.preventDefault();
+    return;
+  }
+  recordDiag("error", event.error?.stack || message);
+  notice(`Unexpected interface error: ${message}`, { copyDiag: true });
 });
 // A site icon that does not load (offline, blocked, no icon) becomes the local globe, now and in later renders.
 document.addEventListener("error", (event) => {
