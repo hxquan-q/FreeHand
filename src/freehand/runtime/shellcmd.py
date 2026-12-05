@@ -177,7 +177,7 @@ while ($true) {
 '''
 
 
-EXIT_STATEMENT = re.compile(r"(?:^|[;{}\r\n])\s*exit(?:\s+[^\s;{}\r\n]+)?\s*(?=$|[;}\r\n])", re.IGNORECASE)
+EXIT_STATEMENT = re.compile(r"(?:^|[;{}\r\n])\s*exit\b", re.IGNORECASE)
 CONSOLE_API = re.compile(r"\[(?:system\.)?console\]\s*::", re.IGNORECASE)
 
 

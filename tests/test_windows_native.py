@@ -12,6 +12,15 @@ import pytest
 from freehand.runtime import filelock, shellcmd
 
 
+def test_exit_statement_detection_covers_valid_powershell_forms():
+    assert shellcmd.uses_exit_statement("exit 7 # failed")
+    assert shellcmd.uses_exit_statement("exit (1 + 2)")
+    assert shellcmd.uses_exit_statement("Write-Output before; EXIT 7")
+    assert shellcmd.uses_exit_statement("if ($x) {\n  exit 7\n}")
+    assert not shellcmd.uses_exit_statement('Write-Output "exit 7"')
+    assert not shellcmd.uses_exit_statement("Write-Output exit")
+
+
 def test_filelock_excludes_a_second_holder_and_can_be_probed(tmp_path):
     path = tmp_path / "held.lock"
     with filelock.locked(path):
