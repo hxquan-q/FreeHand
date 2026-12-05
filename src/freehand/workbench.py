@@ -1,6 +1,7 @@
 """The person's workbench: files, Git, terminals and app management. No agent tools or context changes."""
 from __future__ import annotations
 
+import concurrent.futures
 import csv
 import io
 import json
@@ -102,7 +103,41 @@ def git_root(cwd: Path) -> Path:
 
 def git_status(cwd: Path) -> dict:
     root = git_root(cwd)
-    fields = git(root, "status", "--porcelain=v1", "-z", "--untracked-files=normal").split("\0")
+
+    def upstream_info() -> tuple[str, int, int]:
+        try:
+            upstream = git(root, "rev-parse", "--abbrev-ref", "@{upstream}").strip()
+            ahead, behind = map(int, git(root, "rev-list", "--left-right", "--count", "HEAD...@{upstream}").split())
+            return upstream, ahead, behind
+        except (WorkbenchError, ValueError):
+            return "", 0, 0
+
+    def recent_log() -> str:
+        try:
+            return git(root, "log", "-30", "--format=%h%x09%an%x09%ar%x09%s")
+        except WorkbenchError:
+            return ""
+
+    # Windows process startup dominates a workbench refresh; independent read-only queries run together.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8, thread_name_prefix="freehand-git") as pool:
+        status_out = pool.submit(git, root, "status", "--porcelain=v1", "-z", "--untracked-files=normal")
+        branch_out = pool.submit(git, root, "branch", "--show-current")
+        branches_out = pool.submit(git, root, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+        worktrees_out = pool.submit(git, root, "worktree", "list", "--porcelain")
+        log_out = pool.submit(recent_log)
+        upstream_out = pool.submit(upstream_info)
+        remotes_out = pool.submit(git, root, "remote")
+        stashes_out = pool.submit(git, root, "stash", "list")
+
+        fields = status_out.result().split("\0")
+        branch = branch_out.result().strip()
+        branches = branches_out.result().splitlines()
+        worktree_rows = worktrees_out.result()
+        log = log_out.result() if branches else ""
+        upstream, ahead, behind = upstream_out.result()
+        remotes = remotes_out.result().splitlines()
+        stashes = stashes_out.result().splitlines()
+
     rows = []
     while fields:
         row = fields.pop(0)
@@ -110,23 +145,14 @@ def git_status(cwd: Path) -> dict:
             continue
         old = fields.pop(0) if row[0] in "RC" or row[1] in "RC" else None
         rows.append({"index": row[0], "worktree": row[1], "path": row[3:], "from": old})
-    branch = git(root, "branch", "--show-current").strip()
-    branches = git(root, "for-each-ref", "--format=%(refname:short)", "refs/heads").splitlines()
     worktrees = []
-    for block in git(root, "worktree", "list", "--porcelain").strip().split("\n\n"):
+    for block in worktree_rows.strip().split("\n\n"):
         entry = dict(line.partition(" ")[::2] for line in block.splitlines())
         if entry.get("worktree"):
             worktrees.append(entry)
-    log = git(root, "log", "-30", "--format=%h%x09%an%x09%ar%x09%s") if branches else ""
-    upstream, ahead, behind = "", 0, 0
-    try:
-        upstream = git(root, "rev-parse", "--abbrev-ref", "@{upstream}").strip()
-        ahead, behind = map(int, git(root, "rev-list", "--left-right", "--count", "HEAD...@{upstream}").split())
-    except WorkbenchError:
-        pass
     return {"root": str(root), "branch": branch, "branches": branches, "files": rows, "log": log,
             "upstream": upstream, "ahead": ahead, "behind": behind, "worktrees": worktrees,
-            "remotes": git(root, "remote").splitlines(), "stashes": git(root, "stash", "list").splitlines()}
+            "remotes": remotes, "stashes": stashes}
 
 
 def endpoint(value: Any) -> str:
@@ -577,7 +603,10 @@ class Workbench:
                 raise WorkbenchError("Unknown terminal operation.")
             return {"ok": True}
         if action == "open-folder":
-            run(cwd, ["/usr/bin/open", str(cwd)] if sys.platform == "darwin" else ["xdg-open", str(cwd)])
+            if sys.platform == "win32":
+                os.startfile(cwd)
+            else:
+                run(cwd, ["/usr/bin/open", str(cwd)] if sys.platform == "darwin" else ["xdg-open", str(cwd)])
             return {"ok": True}
         if action == "editor":
             editor = data.get("editor") or "code"
@@ -593,7 +622,8 @@ class Workbench:
             self.idle_folder(cwd)
             source = inside(cwd, data.get("path") or ".")
             raw = data.get("destination")
-            require(isinstance(raw, str) and raw.startswith(("/", "~")), "Choose an absolute destination path.")
+            require(isinstance(raw, str) and Path(raw).expanduser().is_absolute(),
+                    "Choose an absolute destination path.")
             target = Path(raw).expanduser().resolve()
             require(not target.exists(),
               "The destination already exists. Choose a new name; nothing was overwritten.", 409)

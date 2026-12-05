@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import codecs
+from collections import deque
 import os
 import select
 import signal
@@ -15,6 +16,47 @@ from pathlib import Path
 from typing import Any
 
 from freehand.runtime import shellcmd
+
+
+class TerminalOutput:
+    """A bounded logical output stream kept in chunks, so appending output does not copy the whole transcript."""
+
+    LIMIT = 1_000_000
+
+    def __init__(self) -> None:
+        self.chunks: deque[str] = deque()
+        self.size = 0
+        self.offset = 0
+
+    @property
+    def cursor(self) -> int:
+        return self.offset + self.size
+
+    def append(self, text: str) -> None:
+        self.chunks.append(text)
+        self.size += len(text)
+        overflow = self.size - self.LIMIT
+        while overflow > 0 and self.chunks:
+            first = self.chunks[0]
+            cut = min(len(first), overflow)
+            if cut == len(first):
+                self.chunks.popleft()
+            else:
+                self.chunks[0] = first[cut:]
+            self.size -= cut
+            self.offset += cut
+            overflow -= cut
+
+    def text_from(self, start: int) -> str:
+        skip = max(0, start)
+        parts = []
+        for chunk in self.chunks:
+            if skip >= len(chunk):
+                skip -= len(chunk)
+                continue
+            parts.append(chunk[skip:])
+            skip = 0
+        return "".join(parts)
 
 
 class WindowsPtyProcess:
@@ -42,7 +84,7 @@ class Terminal:
             raise ValueError("Integrated terminals currently require macOS, Linux or Windows.")
         self.id, self.owner, self.cwd, self.name = uuid.uuid4().hex, owner, str(cwd), ""
         self.lock = threading.Lock()
-        self.output, self.offset = "", 0
+        self.output = TerminalOutput()
         self.started = time.time()
         self.pty: Any = None
         if os.name == "nt":
@@ -85,10 +127,7 @@ class Terminal:
 
     def _append(self, text: str) -> None:
         with self.lock:
-            self.output += text
-            cut = max(0, len(self.output) - 1_000_000)
-            self.output = self.output[cut:]
-            self.offset += cut
+            self.output.append(text)
 
     def _read_windows(self) -> None:
         try:
@@ -131,8 +170,8 @@ class Terminal:
     def read(self, after: int = 0) -> dict[str, Any]:
         with self.lock:
             return {"id": self.id, "cwd": self.cwd, "owner": self.owner, "started": self.started, "name": self.name,
-                    "output": self.output[max(0, after - self.offset):], "reset": after < self.offset,
-                    "cursor": self.offset + len(self.output), "exit": self.process.poll()}
+                    "output": self.output.text_from(after - self.output.offset),
+                    "reset": after < self.output.offset, "cursor": self.output.cursor, "exit": self.process.poll()}
 
     def write(self, text: str) -> None:
         if self.process.poll() is not None:

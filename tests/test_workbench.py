@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
+import sys
 import time
 from urllib.parse import quote
 
@@ -12,6 +14,7 @@ import pytest
 from freehand import session, workbench, workbench_state
 from freehand.runtime import auth
 from freehand.snapshots import SnapshotError
+from freehand.terminals import TerminalOutput
 from repl_driver import wait_until
 from test_server import Client
 
@@ -157,6 +160,42 @@ def test_mcp_quotes_advanced_settings_and_skill_management(client):
     assert not get(client, "skills")[1]["items"]
 
 
+def test_git_status_runs_independent_reads_in_parallel(monkeypatch, tmp_path):
+    import threading
+    active = peak = 0
+    lock = threading.Lock()
+
+    def fake_git(cwd, *args, timeout=20):
+        nonlocal active, peak
+        if args == ("rev-parse", "--show-toplevel"):
+            return str(cwd)
+        if args == ("rev-parse", "--abbrev-ref", "@{upstream}"):
+            raise workbench.WorkbenchError("no upstream", 409)
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        try:
+            time.sleep(0.03)
+            return {
+                ("status", "--porcelain=v1", "-z", "--untracked-files=normal"): " M changed.txt\0",
+                ("branch", "--show-current"): "main\n",
+                ("for-each-ref", "--format=%(refname:short)", "refs/heads"): "main\n",
+                ("worktree", "list", "--porcelain"): f"worktree {cwd}\nHEAD abc\nbranch refs/heads/main\n",
+                ("log", "-30", "--format=%h%x09%an%x09%ar%x09%s"): "abc\tTest\tnow\tinitial\n",
+                ("remote",): "",
+                ("stash", "list"): "",
+            }.get(args, "")
+        finally:
+            with lock:
+                active -= 1
+
+    monkeypatch.setattr(workbench, "git", fake_git)
+    status = workbench.git_status(tmp_path)
+    assert peak > 1
+    assert status["branch"] == "main" and status["files"][0]["path"] == "changed.txt"
+    assert status["log"].endswith("initial\n") and status["worktrees"][0]["worktree"] == str(tmp_path)
+
+
 def test_git_operations_and_isolated_worktree(client):
     sid = create(client)
     cwd = client.hub.cwd
@@ -185,6 +224,23 @@ def test_git_operations_and_isolated_worktree(client):
     git(path, "restore", "a space.txt")
     assert post(client, "git", sid, action="worktree-remove", path=str(path), confirm=True)[0] == 200
     assert not path.exists()
+
+
+def test_terminal_output_buffer_keeps_logical_offsets_while_bounded():
+    output = TerminalOutput()
+    output.append("abc")
+    output.append("def")
+    assert output.text_from(2) == "cdef" and output.cursor == 6
+
+    output = TerminalOutput()
+    for _ in range(70):
+        output.append("x" * 16384)
+    total = 70 * 16384
+    assert output.size == TerminalOutput.LIMIT
+    assert output.offset == total - TerminalOutput.LIMIT
+    assert output.cursor == total
+    assert output.text_from(output.size - 8) == "x" * 8
+    assert output.text_from(output.size + 100) == ""
 
 
 def test_terminal_interaction_interrupt_and_owner_isolation(client):
@@ -318,6 +374,15 @@ def test_git_commit_branch_remote_configuration_and_history(client):
     assert not get(client, "git", sid)[1]["remotes"]
     assert post(client, "git", sid, action="remote-add", name="bad", url="ext::echo bad", confirm=True)[0] == 400
     assert post(client, "git", sid, action="push")[0] == 400  # no network operation without an explicit user action
+
+
+def test_open_folder_uses_the_windows_shell(client, monkeypatch):
+    sid = create(client)
+    opened = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(os, "startfile", lambda path: opened.append(path), raising=False)
+    assert post(client, "open-folder", sid)[0] == 200
+    assert opened == [client.hub.cwd]
 
 
 def test_editor_argv_and_busy_folder_writes(client, monkeypatch):

@@ -577,7 +577,7 @@
         post("terminal", { action: "resize", session: owner, id: current.id, rows, cols }).catch(() => {});
       }
     }
-    new ResizeObserver(() => fit()).observe(screenNode);
+    new ResizeObserver(animationFrameCoalesced(fit)).observe(screenNode);
     async function load(version) {
       // a terminal belongs to a conversation: opened on the new-session page, it makes one (no model call)
       if (!view.session && view.cwd !== undefined) {
