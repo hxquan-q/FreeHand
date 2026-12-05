@@ -62,10 +62,12 @@ def test_terminal_output_text_removes_controls_and_redrawn_frames(tmp_path):
 def test_compact_passed_pytest_lines_keeps_failures_and_the_summary(tmp_path):
     mod = load_runtime(tmp_path / "s")
     lines = [f"tests/test_example.py::test_{i} PASSED [{i:3d}%]\n" for i in range(10)]
-    lines += ["tests/test_example.py::test_bad FAILED [ 90%]\n", "1 failed, 10 passed in 0.1s\n"]
+    lines += ["tests/test_example.py::test_bad FAILED [ 90%]\n", "==================================== FAILURES ====================================\n",
+              "captured nested output:\n", "tests/test_nested.py::test_inner PASSED [100%]\n", "1 failed, 10 passed in 0.1s\n"]
     compact = mod.compact_passed_pytest_lines("".join(lines), "/tmp/output.txt")
     assert "10 passed pytest lines omitted; full output: /tmp/output.txt" in compact
     assert "test_bad FAILED" in compact and "1 failed, 10 passed" in compact
+    assert "tests/test_nested.py::test_inner PASSED [100%]" in compact
     assert "test_0 PASSED" not in compact
     short = "".join(lines[:5]) + "5 passed in 0.1s\n"
     assert mod.compact_passed_pytest_lines(short, "/tmp/output.txt") == short

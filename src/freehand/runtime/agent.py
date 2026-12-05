@@ -648,12 +648,14 @@ def terminal_output_text(text: str) -> str:
 
 PYTEST_PASSED_LINE = re.compile(r"^\S+::.+\s+PASSED(?:\s+\[\s*\d+%\])?\s*$")
 PYTEST_SUMMARY = re.compile(r"\b\d+ passed\b")
+PYTEST_FAILURES = re.compile(r"^=+\s+FAILURES\s+=+\s*$")
 
 
 def compact_passed_pytest_lines(text: str, full_path: str) -> str:
     """Replace a wall of passing verbose pytest lines with a count; failures and warnings stay verbatim."""
     lines = text.splitlines(keepends=True)
-    passed = {i for i, line in enumerate(lines) if PYTEST_PASSED_LINE.match(line)}
+    progress_end = next((i for i, line in enumerate(lines) if PYTEST_FAILURES.match(line)), len(lines))
+    passed = {i for i, line in enumerate(lines[:progress_end]) if PYTEST_PASSED_LINE.match(line)}
     if len(passed) < 10 or not PYTEST_SUMMARY.search(text):
         return text
     first = min(passed)
