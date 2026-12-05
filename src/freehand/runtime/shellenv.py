@@ -9,7 +9,10 @@ import fnmatch
 from typing import Any
 
 CORE_ENV = {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "USER", "TZ",
-            "FREEHAND_HOME", "FREEHAND_SESSION"}
+            "FREEHAND_HOME", "FREEHAND_SESSION",
+            # Windows: the system shell, Python, TLS and per-user locations need these when inherit="core".
+            "APPDATA", "COMSPEC", "LOCALAPPDATA", "PATHEXT", "PROGRAMDATA", "PROGRAMFILES", "SYSTEMROOT",
+            "TEMP", "TMP", "USERPROFILE", "WINDIR"}
 DEFAULT_ENV_EXCLUDES = ("*KEY*", "*SECRET*", "*TOKEN*")
 
 

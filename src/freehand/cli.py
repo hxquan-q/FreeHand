@@ -15,7 +15,7 @@ from typing import Any
 
 from freehand import __version__
 from freehand.runtime import agent as runtime
-from freehand.runtime import auth, providers
+from freehand.runtime import auth, providers, shellcmd
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DIST = "freehand-ai"                 # the distribution name; the command and the package are called freehand
@@ -989,8 +989,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     else:
         row(None, "git", "not found (/undo snapshots disabled)")
     # 2. Shell
-    shell_bin = shutil.which("bash") or shutil.which("sh")
-    row(bool(shell_bin), "shell", shell_bin or "neither bash nor sh found on PATH")
+    shell_bin = shellcmd.shell_path()
+    row(bool(shutil.which(shell_bin) or Path(shell_bin).exists()), "shell",
+        f"{shell_bin} ({shellcmd.shell_name()})")
     # 3. Credentials & private file permissions
     cfg = session.new_config(Path.cwd(), interactive=True)
     prob = session.credentials_problem(cfg)
@@ -1149,17 +1150,10 @@ def cmd_update(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    raw = sys.argv[1:] if argv is None else list(argv)
-    if sys.platform == "win32" and not any(a in ("-h", "--help", "--version") for a in raw):
-        print(
-            "Freehand does not run natively on Windows yet (it requires POSIX bash).\n"
-            "Run Freehand inside WSL2 instead:\n"
-            "  1. PowerShell: wsl --install\n"
-            "  2. Inside WSL2: "
-            "curl -LsSf https://raw.githubusercontent.com/microsoft/FreeHand/main/install.sh | sh",
-            file=sys.stderr,
-        )
-        return 2
+    if sys.platform == "win32":
+        for stream in (sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="freehand", description="An agent harness that leaves the decisions to the model. "
                                      "Run without a command for an interactive session in the current directory.")
     parser.add_argument("--version", action="version", version=f"freehand {__version__}")

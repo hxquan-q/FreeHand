@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from freehand import __version__
-from freehand.runtime import auth
+from freehand.runtime import auth, shellcmd
 
 PROTOCOL = "2025-06-18"
 TIMEOUT_S = 120.0
@@ -382,7 +382,7 @@ class PersistentClient:
                 self.sock.unlink(missing_ok=True)
         subprocess.Popen([sys.executable, "-m", "freehand", "mcp", "_daemon", self.name],
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+                         **shellcmd.detached_kwargs())
         deadline = time.time() + min(15.0, self.timeout)
         while time.time() < deadline:
             if self.sock.exists():

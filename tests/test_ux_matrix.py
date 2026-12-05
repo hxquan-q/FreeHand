@@ -1,6 +1,7 @@
 """CLI UX regression matrix: narrow/wide consoles, CJK/Emoji wide chars, width resize & rapid Esc/Ctrl-C interrupts."""
 from __future__ import annotations
 
+import os
 import time
 
 import pytest
@@ -11,6 +12,7 @@ from repl_driver import Driver, wait_until
 
 
 @pytest.mark.parametrize("width", [50, 80, 140])
+@pytest.mark.skipif(os.name == "nt", reason="prompt_toolkit requires a real Windows console")
 def test_cli_renders_cjk_markdown_and_survives_resize_across_terminal_widths(tmp_path, isolated_home, width):
     srv = FakeResponses([
         [say("你好，**世界** 🚀\n\n| 列一 | 列二 |\n|---|---|\n| 中文 | value |\n\n"
@@ -33,6 +35,7 @@ def test_cli_renders_cjk_markdown_and_survives_resize_across_terminal_widths(tmp
     assert "你好" in drv.out and "return a + b" in drv.out and "Traceback" not in drv.out
 
 
+@pytest.mark.skipif(os.name == "nt", reason="prompt_toolkit requires a real Windows console")
 def test_cli_rapid_interrupt_during_running_command_stays_clean(tmp_path, isolated_home):
     srv = FakeResponses([
         [call("bash", 1, command="sleep 30")],
@@ -57,18 +60,12 @@ def test_cli_rapid_interrupt_during_running_command_stays_clean(tmp_path, isolat
     assert "Recovered cleanly." in drv.out and "Traceback" not in drv.out
 
 
-def test_windows_shows_friendly_wsl2_guidance_instead_of_crashing(monkeypatch, capsys):
-    import sys
-    from freehand import cli
+def test_windows_tool_description_uses_native_powershell(monkeypatch):
+    from freehand.runtime import agent, shellcmd
 
-    monkeypatch.setattr(sys, "platform", "win32")
-    rc = cli.main([])
-    err = capsys.readouterr().err
-    assert rc == 2 and "WSL2" in err and "wsl --install" in err
-    # --version still works cleanly on win32
-    with pytest.raises(SystemExit) as exc:
-        cli.main(["--version"])
-    assert exc.value.code == 0
+    monkeypatch.setattr(shellcmd, "windows", lambda: True)
+    description = agent.tool_specs("the current user")[0]["description"]
+    assert "PowerShell" in description and "process tree" in description
 
 
 def test_trace_finds_headless_session_in_cwd_and_check_keeps_toplevel_flags(tmp_path, isolated_home, monkeypatch,

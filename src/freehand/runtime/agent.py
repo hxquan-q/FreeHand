@@ -31,7 +31,6 @@ import os
 import random
 import re
 import shutil
-import signal
 import socket
 import ssl
 import subprocess
@@ -45,17 +44,14 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-try:
-    import fcntl
-except ImportError:
-    fcntl = None  # type: ignore[assignment]
-
 try:                                   # imported as freehand.runtime.agent
     from . import auth as _auth
     from . import providers as _providers
     from . import compaction as _compaction
     from . import progress as _progress
     from . import shellenv as _shellenv
+    from . import shellcmd as _shellcmd
+    from . import filelock as _filelock
     from . import calltrace as _trace
 except ImportError:                    # run as a script (container mode): its own directory holds the siblings
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -64,6 +60,8 @@ except ImportError:                    # run as a script (container mode): its o
     import compaction as _compaction  # noqa: E402
     import progress as _progress  # noqa: E402
     import shellenv as _shellenv  # noqa: E402
+    import shellcmd as _shellcmd  # noqa: E402
+    import filelock as _filelock  # noqa: E402
     import calltrace as _trace  # noqa: E402
 # Re-exported: the stream helpers live with the providers.
 StreamFailure, StreamInterrupted = _providers.StreamFailure, _providers.StreamInterrupted
@@ -296,15 +294,23 @@ def tool_specs(user: str = "root") -> list[dict[str, Any]]:
 
 
 def _tool_specs(user: str) -> list[dict[str, Any]]:
+    if _shellcmd.windows():
+        action = (
+            f"Run a PowerShell command as {user} in the workdir from config.json. Returns combined stdout+stderr and "
+            "the exit code; the process tree is killed after timeout_s seconds (default from config.json). For a job "
+            "that should keep running, start it detached and log to a file, then read that file later."
+        )
+    else:
+        action = (
+            f"Run a bash command (bash -lc) as {user} in the workdir from config.json. Returns combined stdout+stderr "
+            "and the exit code; the process group is killed after timeout_s seconds (default from config.json). For a "
+            "job that should keep running, start it detached and log to a file: nohup CMD > LOG 2>&1 &  then read LOG later."
+        )
     return [
     {
         "type": "function",
         "name": "bash",
-        "description": (
-            f"Run a bash command (bash -lc) as {user} in the workdir from config.json. Returns combined stdout+stderr and the "
-            "exit code; the process group is killed after timeout_s seconds (default from config.json). For a job that "
-            "should keep running, start it detached and log to a file: nohup CMD > LOG 2>&1 &  then read LOG later."
-        ),
+        "description": action,
         "parameters": {
             "type": "object",
             "properties": {
@@ -799,10 +805,7 @@ class Agent:
             self._cancel.set()
             proc, resp, abort = self._proc, self._resp, self._abort
         if proc is not None:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                pass
+            _shellcmd.kill_process_tree(proc)
         if abort is not None:
             try:
                 abort()
@@ -1509,41 +1512,34 @@ class Agent:
             if blocked:
                 return f"bash: blocked by hook: {blocked}"
         t1 = now()
-        shell = shutil.which("bash") or shutil.which("sh") or "bash"
-        with open(outfile, "wb") as f:
-            f.write(f"$ {cmd}\n".encode())
-            f.flush()
-            argv = [shell, "-lc", cmd]
-            p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
-                                 stdin=subprocess.DEVNULL, start_new_session=True, env=env)
-            with self._cancel_lock:
-                self._proc = p
-                cancelled = self._cancel.is_set()
-            if cancelled:
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except (ProcessLookupError, PermissionError):
-                    pass
-            killed = False
-            try:
-                rc = p.wait(timeout=timeout)
-            except KeyboardInterrupt:          # the person interrupted: the command's own session never sees Ctrl-C
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                p.wait()
-                raise
-            except subprocess.TimeoutExpired:
-                killed = True
-                try:
-                    os.killpg(p.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                rc = p.wait()
-            finally:
+        argv, script_file = _shellcmd.shell_invocation(cmd)
+        try:
+            with open(outfile, "wb") as f:
+                f.write(f"$ {cmd}\n".encode())
+                f.flush()
+                p = subprocess.Popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
+                                     stdin=subprocess.DEVNULL, env=env, **_shellcmd.process_kwargs())
                 with self._cancel_lock:
-                    self._proc = None
+                    self._proc = p
+                    cancelled = self._cancel.is_set()
+                if cancelled:
+                    _shellcmd.kill_process_tree(p)
+                killed = False
+                try:
+                    rc = p.wait(timeout=timeout)
+                except KeyboardInterrupt:      # the person interrupted: the command's own session never sees Ctrl-C
+                    _shellcmd.kill_process_tree(p)
+                    p.wait()
+                    raise
+                except subprocess.TimeoutExpired:
+                    killed = True
+                    _shellcmd.kill_process_tree(p)
+                    rc = p.wait()
+                finally:
+                    with self._cancel_lock:
+                        self._proc = None
+        finally:
+            _shellcmd.cleanup_invocation(script_file)
         self._check_cancel()                   # cancel() killed it: the turn ends, the output is not shown to the model
         dur = now() - t1
         if self.post_bash_hook:
@@ -1571,19 +1567,12 @@ class Agent:
     @contextlib.contextmanager
     def _session_lock(self) -> Iterator[None]:
         """Advisory lock per session directory so two processes (e.g. CLI and Web) cannot corrupt one session."""
-        if fcntl is None:
-            yield
-            return
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        with open(self.state_dir / "session.lock", "a+") as f:
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise SessionBusy(f"session {self.h.name} is already running in another Freehand process") from None
-            try:
+        try:
+            with _filelock.locked(self.state_dir / "session.lock", blocking=False):
                 yield
-            finally:
-                fcntl.flock(f, fcntl.LOCK_UN)
+        except BlockingIOError:
+            raise SessionBusy(f"session {self.h.name} is already running in another Freehand process") from None
 
     # ---- loop ----------------------------------------------------------------------------------------------------------- #
     def status_line(self) -> str:

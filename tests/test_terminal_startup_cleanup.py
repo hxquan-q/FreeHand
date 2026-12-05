@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import fcntl
+import os
 
 import pytest
+
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX PTY implementation")
 
 from freehand import terminals
 

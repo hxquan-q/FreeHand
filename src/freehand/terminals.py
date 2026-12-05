@@ -1,4 +1,4 @@
-"""User-operated PTYs. They do not send commands or output to the agent."""
+"""User-operated terminals. They do not send commands or output to the agent."""
 from __future__ import annotations
 
 import codecs
@@ -14,17 +14,59 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from freehand.runtime import shellcmd
+
+
+class WindowsPtyProcess:
+    """The small part of subprocess.Popen the workbench uses, backed by pywinpty."""
+
+    def __init__(self, pty: Any) -> None:
+        self.pty = pty
+        self.pid = pty.pid
+
+    def poll(self) -> int | None:
+        return None if self.pty.isalive() else self.pty.exitstatus
+
+    def wait(self, timeout: float | None = None) -> int:
+        deadline = None if timeout is None else time.monotonic() + timeout
+        while self.pty.isalive():
+            if deadline is not None and time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(["terminal"], timeout)
+            time.sleep(0.05)
+        return self.pty.exitstatus
+
 
 class Terminal:
     def __init__(self, cwd: Path, owner: str) -> None:
-        if os.name != "posix":
-            raise ValueError("Integrated terminals currently require macOS or Linux.")
-        import fcntl
-        import termios
+        if os.name not in ("posix", "nt"):
+            raise ValueError("Integrated terminals currently require macOS, Linux or Windows.")
         self.id, self.owner, self.cwd, self.name = uuid.uuid4().hex, owner, str(cwd), ""
         self.lock = threading.Lock()
         self.output, self.offset = "", 0
         self.started = time.time()
+        self.pty: Any = None
+        if os.name == "nt":
+            self._start_windows(cwd)
+            reader = self._read_windows
+        else:
+            self._start_posix(cwd)
+            reader = self._read
+        threading.Thread(target=reader, daemon=True, name="freehand-terminal").start()
+
+    def _start_windows(self, cwd: Path) -> None:
+        try:
+            from winpty import PtyProcess
+        except ImportError:
+            raise ValueError("Integrated terminals on Windows require the pywinpty package.") from None
+        shell = shellcmd.shell_path()
+        argv = [shell, "-NoLogo", "-NoProfile"]
+        env = {**os.environ, "TERM": "xterm-256color", "COLORTERM": "truecolor"}
+        self.pty = PtyProcess.spawn(argv, cwd=str(cwd), env=env, dimensions=(30, 100))
+        self.process = WindowsPtyProcess(self.pty)
+
+    def _start_posix(self, cwd: Path) -> None:
+        import fcntl
+        import termios
         self.fd, slave = os.openpty()
         try:
             os.set_blocking(self.fd, False)
@@ -40,7 +82,33 @@ class Terminal:
             raise
         finally:
             os.close(slave)
-        threading.Thread(target=self._read, daemon=True, name="freehand-terminal").start()
+
+    def _append(self, text: str) -> None:
+        with self.lock:
+            self.output += text
+            cut = max(0, len(self.output) - 1_000_000)
+            self.output = self.output[cut:]
+            self.offset += cut
+
+    def _read_windows(self) -> None:
+        try:
+            while True:
+                try:
+                    data = self.pty.read(16384)
+                except Exception:  # noqa: BLE001  (EOF and a close while read is blocked both end the terminal)
+                    break
+                if not data:
+                    break
+                self._append(data)
+        finally:
+            try:
+                self.process.wait()
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                self.pty.close(force=True)
+            except Exception:  # noqa: BLE001
+                pass
 
     def _read(self) -> None:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
@@ -53,11 +121,7 @@ class Terminal:
                     continue
                 if not data:
                     break
-                with self.lock:
-                    self.output += decoder.decode(data)
-                    cut = max(0, len(self.output) - 1_000_000)
-                    self.output = self.output[cut:]
-                    self.offset += cut
+                self._append(decoder.decode(data))
         except OSError:
             pass
         finally:
@@ -76,6 +140,12 @@ class Terminal:
         data = text.encode()
         if len(data) > 65536:
             raise ValueError("Terminal input is limited to 64 KB.")
+        if os.name == "nt":
+            try:
+                self.pty.write(text)
+            except Exception as exc:  # noqa: BLE001
+                raise ValueError("This terminal has closed.") from exc
+            return
         deadline = time.monotonic() + 2
         while data:
             if time.monotonic() >= deadline:
@@ -88,15 +158,22 @@ class Terminal:
                 raise ValueError("This terminal has closed.") from None
 
     def resize(self, rows: int, cols: int) -> None:
+        rows, cols = max(2, min(rows, 200)), max(10, min(cols, 500))
+        if os.name == "nt":
+            if self.process.poll() is None:
+                self.pty.setwinsize(rows, cols)
+            return
         import fcntl
         import termios
         if self.process.poll() is None:
-            fcntl.ioctl(self.fd, termios.TIOCSWINSZ,
-                        struct.pack("HHHH", max(2, min(rows, 200)), max(10, min(cols, 500)), 0, 0))
+            fcntl.ioctl(self.fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
             os.killpg(self.process.pid, signal.SIGWINCH)
 
     def close(self) -> None:
         if self.process.poll() is not None:
+            return
+        if os.name == "nt":
+            self.pty.close(force=True)
             return
         try:
             os.killpg(self.process.pid, signal.SIGHUP)
