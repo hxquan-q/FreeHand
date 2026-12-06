@@ -140,7 +140,7 @@ def test_bash_persistent_powershell_falls_back_for_exit_statements(tmp_path):
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows persistent PowerShell Console fallback")
 def test_bash_persistent_powershell_falls_back_for_console_api(tmp_path):
-    command = "[Console]::WriteLine('console-fallback')"
+    command = "[ Console ]::WriteLine('console-fallback')"
     srv = FakeResponses([[call("bash", 1, command=command)], [say("done")]])
     try:
         h = make_session(tmp_path, srv.url, powershell_persistent=True)

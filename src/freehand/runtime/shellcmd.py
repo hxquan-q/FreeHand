@@ -178,7 +178,7 @@ while ($true) {
 
 
 EXIT_STATEMENT = re.compile(r"(?:^|[;{}\r\n])\s*exit\b", re.IGNORECASE)
-CONSOLE_API = re.compile(r"\[(?:system\.)?console\]\s*::", re.IGNORECASE)
+CONSOLE_API = re.compile(r"\[[^\]]*\bconsole\b[^\]]*\]\s*::", re.IGNORECASE)
 
 
 def uses_console_api(command: str) -> bool:

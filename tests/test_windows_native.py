@@ -21,6 +21,12 @@ def test_exit_statement_detection_covers_valid_powershell_forms():
     assert not shellcmd.uses_exit_statement("Write-Output exit")
 
 
+def test_console_api_detection_allows_whitespace_in_type_names():
+    assert shellcmd.uses_console_api("[ Console ]::WriteLine('x')")
+    assert shellcmd.uses_console_api("[System.Console]::WriteLine('x')")
+    assert not shellcmd.uses_console_api("Write-Output console")
+
+
 def test_filelock_excludes_a_second_holder_and_can_be_probed(tmp_path):
     path = tmp_path / "held.lock"
     with filelock.locked(path):
