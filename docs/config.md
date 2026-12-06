@@ -35,6 +35,7 @@ replaced by defaults and never written over.
 | `request_extra` | an object | none | `openai-chat` only: extra fields for every request |
 | `mid_turn_steering` | `auto`, `true`, `false` | `auto` | send a message typed while the model works into its running response (Responses WebSocket mode); `auto`: the GPT-6 family at `api.openai.com`, in interactive sessions (see [usage](usage.md#steering-a-running-response)) |
 | `bash_timeout_s` | seconds | `120` | how long a command runs when the model does not say |
+| `powershell_persistent` | boolean | `false` | experimental on Windows: reuse one hidden PowerShell host with a fresh runspace per command |
 | `request_max_retries` | 0–100 | `4` | retries for HTTP 5xx and failed request connections |
 | `stream_max_retries` | 0–100 | `5` | retries for interrupted responses, per transport |
 | `unbounded_connection_retries` | boolean | `true` | keep waiting for a lost remote network until stopped |
@@ -45,6 +46,11 @@ replaced by defaults and never written over.
 
 `model`, `api_base`, `api_key_env`, `auth`, `request_extra` and `service_tier` belong to the `provider` in the same
 file; a session started with another `--provider` does not take them.
+
+`powershell_persistent` starts its host while the first model reply is in flight, then avoids most Windows PowerShell
+process-start latency for each command. It is off while experimental: PowerShell errors are formatted more simply, output
+is returned when the command finishes rather than streamed, native stdout/stderr ordering is best-effort, and commands
+using `exit` or direct .NET Console output still run in a separate process.
 
 ### Models settings (web and desktop)
 

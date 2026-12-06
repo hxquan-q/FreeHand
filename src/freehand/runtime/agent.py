@@ -1609,6 +1609,24 @@ class Agent:
     def out_path(self, k: int) -> Path:
         return self.out_dir / f"t{self.meta['turn']:03d}_c{k}.txt"
 
+    def _bash_environment(self) -> dict[str, str]:
+        env = _shellenv.filter_env(dict(os.environ), self.cfg.get("shell_environment_policy"))
+        env["FREEHAND_SESSION"] = str(self.h)
+        return env
+
+    def prewarm_powershell(self) -> None:
+        """Start the opt-in persistent host before the first model reply, hiding most of its startup latency."""
+        if not (_shellcmd.windows() and bool(self.cfg.get("powershell_persistent"))):
+            return
+        cwd = self.cfg.get("workdir") or "/app"
+        try:
+            Path(cwd).mkdir(parents=True, exist_ok=True)
+            if self._powershell_runner is None:
+                self._powershell_runner = _shellcmd.PowerShellRunner(str(cwd), self._bash_environment())
+            self._powershell_runner.prewarm()
+        except (OSError, _shellcmd.PowerShellRunnerError) as exc:
+            self.log(f"persistent PowerShell prewarm failed: {exc}")
+
     def tool_bash(self, args: dict[str, Any], k: int) -> str:
         gate = self.tools_gate
         while gate is not None and not gate.wait(0.2):   # no command before the snapshot it could be undone to
@@ -1625,8 +1643,7 @@ class Agent:
         cwd = self.cfg.get("workdir") or "/app"
         Path(cwd).mkdir(parents=True, exist_ok=True)
         outfile = self.out_path(k)
-        env = _shellenv.filter_env(dict(os.environ), self.cfg.get("shell_environment_policy"))
-        env["FREEHAND_SESSION"] = str(self.h)
+        env = self._bash_environment()
         if self.pre_bash_hook:
             blocked = self.pre_bash_hook(cmd)
             if blocked:
@@ -1768,19 +1785,27 @@ class Agent:
     def run(self) -> int:
         """Headless: work on task.md until the model replies without a tool call or a stop condition is reached."""
         with self._session_lock():
-            resumed = self.start()
-            if not resumed:
-                tf = self.h / "task.md"
-                task = tf.read_text(encoding="utf-8") if tf.exists() else "No task given."
-                self.items = [self.provider.user([{"type": "input_text", "text": task}])]
-                self.save_transcript()
-                self.log(f"start: model={self.cfg['model']} effort={self.cfg['reasoning_effort']} "
-                         f"api={self.cfg['api_base']}")
-            else:
-                self.log(f"resumed at turn {self.meta['turn']} ({len(self.items)} items)")
-            status, summary = self.run_turn(interactive=False)
-            self.finish(status, summary)
-            return 1 if status in ("error", "stopped_usage_limit") else 0
+            try:
+                resumed = self.start()
+                if not resumed:
+                    tf = self.h / "task.md"
+                    task = tf.read_text(encoding="utf-8") if tf.exists() else "No task given."
+                    self.items = [self.provider.user([{"type": "input_text", "text": task}])]
+                    self.save_transcript()
+                    self.log(f"start: model={self.cfg['model']} effort={self.cfg['reasoning_effort']} "
+                             f"api={self.cfg['api_base']}")
+                else:
+                    self.log(f"resumed at turn {self.meta['turn']} ({len(self.items)} items)")
+                status, summary = self.run_turn(interactive=False)
+                self.finish(status, summary)
+                return 1 if status in ("error", "stopped_usage_limit") else 0
+            finally:
+                self.close()
+
+    def close(self) -> None:
+        """Release helper processes owned by this agent."""
+        if self._powershell_runner is not None:
+            self._powershell_runner.close()
 
     def add_user_context(self, text: str) -> None:
         """Interactive, between turns: something the person shares without asking for a turn (e.g. `!command`)."""
@@ -1829,6 +1854,7 @@ class Agent:
         condition is reached."""
         # Keep session-wide turn numbers while giving each run its own loop budget.
         start_turn = self.meta["turn"]
+        self.prewarm_powershell()
         empty_replies = 0
         progress = _progress.Reminder() if self.cfg.get("progress_updates") is True else None
         overflow_compacted = False
