@@ -1279,6 +1279,9 @@ class Interactive:
             self.prefill = first
 
     def open(self, session_dir: Path) -> None:
+        old = getattr(self, "agent", None)
+        if old is not None:
+            old.close()
         self.dir = session_dir
         self.agent = Agent(session_dir)
         self.agent.log_to_stderr = False
@@ -1631,6 +1634,7 @@ class Interactive:
                     sys.stdout.write(line.rsplit("\r", 1)[-1] + "\x1b[0m\n")
                 sys.stdout.flush()
                 Console(highlight=False).print(Text(self.goodbye(), style="dim"), soft_wrap=True)
+            self.agent.close()
 
     def goodbye(self) -> str:
         """The line left in the terminal: what the session used, and how to come back to it."""
@@ -3226,6 +3230,8 @@ def run_headless(session_dir: Path, *, console: Console, json_out: Any = None, m
         agent.interrupted()
         agent.finish("interrupted", "interrupted by the user")
         return 130, ""
+    finally:
+        agent.close()
     renderer.settle()
     renderer.close_line()
     meta = agent.meta
