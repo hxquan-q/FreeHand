@@ -8,6 +8,7 @@ import json
 import threading
 import time
 
+from browser_ui import review_screenshots
 from freehand import ui
 import test_connections as connections
 import test_web_e2e as e2e
@@ -123,6 +124,24 @@ def test_groups_appear_only_on_the_new_session_page_with_two_or_more_connections
     assert page.eval("document.querySelector('.pop.models .model-groups') === null")
     assert page.eval("document.getElementById('model-groups') === null")
     assert page.eval("document.querySelector('.pop.models input').getAttribute('aria-controls')") == "model-list"
+    clean(page)
+
+
+def test_setup_only_groups_size_to_their_note_instead_of_reserving_loading_space(client, chrome_page, monkeypatch):
+    page = chrome_page
+    a, b, c = services(client, monkeypatch)
+    assert connections.post(client, operation="delete", id=b, confirm=True)[0] == 200
+    assert connections.post(client, operation="delete", id=c, confirm=True)[0] == 200
+    start(page, client, wb.create(client))
+    new_page(page)
+    open_picker(page, 1)
+    assert groups(page) == [{"name": CURRENT_NAME, "rows": [], "notes": [SETUP]}]
+    size = page.eval("(() => { const g = document.querySelector('.model-groups').getBoundingClientRect(),"
+                     " p = document.querySelector('.pop.models').getBoundingClientRect();"
+                     " return {groups: g.height, width: p.width, expected: Math.min(400, innerWidth - 16)}; })()")
+    assert size["groups"] < 100
+    assert abs(size["width"] - size["expected"]) <= max(4, size["expected"] * 0.02)
+    review_screenshots(page, "model-picker-setup-only")
     clean(page)
 
 
@@ -633,7 +652,9 @@ def test_short_windows_keep_the_panel_off_the_chip(client, chrome_page, monkeypa
     new_page(page)
     geo = ("(() => { const r = (n) => n && n.getBoundingClientRect();"
            " const chip = r(document.getElementById('model')), pop = r(document.querySelector('.pop.models'));"
-           " return {pop_bottom: pop.bottom, chip_top: chip.top, vh: innerHeight}; })()")
+           " const groups = document.querySelector('.model-groups');"
+           " return {pop_bottom: pop.bottom, chip_top: chip.top, vh: innerHeight,"
+           " groups: r(groups).height, groups_fixed: parseFloat(groups.style.height)}; })()")
     for w, h in ((1280, 600), (1280, 500), (1280, 440)):
         page.set_viewport(w, h)
         page.eval("closeMenus()")
@@ -643,6 +664,7 @@ def test_short_windows_keep_the_panel_off_the_chip(client, chrome_page, monkeypa
         out = page.eval(geo)
         assert out["pop_bottom"] <= out["chip_top"] + 1, (w, h, out)   # the panel never covers the chip
         assert out["pop_bottom"] <= out["vh"], (w, h, out)             # and never runs off screen
+        assert abs(out["groups"] - out["groups_fixed"]) <= 2, (w, h, out)  # long lists cannot squeeze groups away
     clean(page)
 
 
