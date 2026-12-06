@@ -1726,9 +1726,9 @@ dialog:not(.settings):not(.rewind-dialog) .row .btn.danger:hover { background: c
 
 /* The README lettering is outlined, so it stays identical offline on every platform. */
 .welcome-brand { width: min(300px, 70%); margin: 0 auto 22px; }
-.welcome-brand img { width: 100%; height: auto; }
+.welcome-brand img { width: 100%; height: auto; aspect-ratio: 904.75 / 259.78; }
 .welcome-tagline { width: min(390px, 90%); margin: 0 auto 12px; }
-.welcome-tagline img { display: block; width: 100%; height: auto; }
+.welcome-tagline img { display: block; width: 100%; height: auto; aspect-ratio: 550 / 76; }
 /* welcome-motion.js: a drawing over the logo and the lettering while they are written, the images hidden under it */
 .welcome-brand, .welcome-tagline { position: relative; }
 .welcome-brand.writing > img, .welcome-tagline.writing > img { visibility: hidden; }
