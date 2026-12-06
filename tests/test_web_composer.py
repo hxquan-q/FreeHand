@@ -37,6 +37,28 @@ def test_busy_composer_explains_both_intents_and_the_transport_fallback(page):
     page.eval("setState(null)")
 
 
+def test_welcome_images_reserve_their_shape_before_loading(page):
+    page.eval("view.overview.ready = true; log.replaceChildren(welcome())")
+    shapes = page.eval("""(() => {
+      const probe = (holder, url) => {
+        const img = document.createElement('img');
+        img.src = `${url}?layout-probe=${performance.now()}`;
+        holder.append(img);
+        const r = img.getBoundingClientRect(), shape = {complete: img.complete, ratio: r.width / r.height};
+        img.remove();
+        return shape;
+      };
+      return {
+        brand: probe(log.querySelector('.welcome-brand'), '/logo-on-light.svg'),
+        tagline: probe(log.querySelector('.welcome-tagline'), '/welcome-tagline.svg'),
+      };
+    })()""")
+    assert shapes["brand"]["complete"] is False
+    assert shapes["tagline"]["complete"] is False
+    assert abs(shapes["brand"]["ratio"] - 904.75 / 259.78) < 0.02
+    assert abs(shapes["tagline"]["ratio"] - 550 / 76) < 0.02
+
+
 def test_new_conversation_uses_readme_lettering_and_a_large_logo_in_default_dark(page):
     assert page.eval("document.documentElement.dataset.theme") == "dark"
     page.eval("view.overview.ready = true; log.replaceChildren(welcome())")
