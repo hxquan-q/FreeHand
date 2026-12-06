@@ -38,6 +38,7 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 import urllib.error
 import urllib.request
 import uuid
@@ -572,6 +573,11 @@ ANSI_SEQUENCE = re.compile(
 CONTROL_CHARACTER = re.compile(r"[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]")
 ERASE_LINE = re.compile(r"\x1b\[(?:0|1|2)?K")
 LINE_CONTROL = re.compile(r"[\x01-\x08\x0b-\x1f\x7f]")
+TERMINAL_REDRAW_MAX_COLUMN = 100_000
+
+
+def terminal_char_width(ch: str) -> int:
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
 
 
 def terminal_line(line: str) -> str:
@@ -589,19 +595,26 @@ def terminal_line(line: str) -> str:
     cells: list[str] = []
     pos = 0
 
+    def clear_cell(index: int) -> None:
+        if index >= len(cells):
+            return
+        start = index - 1 if cells[index] == "" and index else index
+        width = terminal_char_width(cells[start]) if start >= 0 and cells[start] else 1
+        for i in range(start, min(start + width, len(cells))):
+            cells[i] = " "
+
     def write_text(part: str) -> None:
         nonlocal pos
-        if not part:
-            return
-        if pos > len(cells):
-            cells.extend(" " * (pos - len(cells)))
-        if pos < len(cells):
-            overlap = min(len(part), len(cells) - pos)
-            cells[pos:pos + overlap] = part[:overlap]
-            cells.extend(part[overlap:])
-        else:
-            cells.extend(part)
-        pos += len(part)
+        for ch in part:
+            width = terminal_char_width(ch)
+            if pos + width > len(cells):
+                cells.extend(" " * (pos + width - len(cells)))
+            for i in range(pos, pos + width):
+                clear_cell(i)
+            cells[pos] = ch
+            for i in range(pos + 1, pos + width):
+                cells[i] = ""
+            pos += width
 
     def feed_text(part: str) -> None:
         nonlocal pos
@@ -622,7 +635,7 @@ def terminal_line(line: str) -> str:
         sequence = match.group(0)
         if sequence.startswith("\x1b[") and sequence.endswith("G"):
             try:
-                pos = max(0, int(sequence[2:-1] or "1") - 1)
+                pos = min(max(0, int(sequence[2:-1] or "1") - 1), TERMINAL_REDRAW_MAX_COLUMN)
             except ValueError:
                 pos = 0
         elif sequence.startswith("\x1b[") and sequence.endswith("K"):
