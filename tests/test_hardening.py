@@ -271,6 +271,21 @@ def test_doctor_and_gc_run_offline_and_clean_expected_artifacts(tmp_path, isolat
     assert not old_trash.exists() and not orphan_trace.exists() and not rotated_log.exists() and not stale_snap.exists()
 
 
+def test_deleting_a_web_session_closes_agent_helper_processes(tmp_path, isolated_home):
+    class Runner:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    hub = server.Hub(tmp_path)
+    controller = hub.create(None)
+    runner = Runner()
+    controller.agent._powershell_runner = runner
+    hub.remove(controller.dir.name)
+    assert runner.closed
+
+
 @pytest.mark.parametrize("web", [False, True], ids=["cli", "web"])
 def test_gc_retention_starts_when_session_moves_to_trash(web, tmp_path, isolated_home):
     if web:

@@ -1768,19 +1768,27 @@ class Agent:
     def run(self) -> int:
         """Headless: work on task.md until the model replies without a tool call or a stop condition is reached."""
         with self._session_lock():
-            resumed = self.start()
-            if not resumed:
-                tf = self.h / "task.md"
-                task = tf.read_text(encoding="utf-8") if tf.exists() else "No task given."
-                self.items = [self.provider.user([{"type": "input_text", "text": task}])]
-                self.save_transcript()
-                self.log(f"start: model={self.cfg['model']} effort={self.cfg['reasoning_effort']} "
-                         f"api={self.cfg['api_base']}")
-            else:
-                self.log(f"resumed at turn {self.meta['turn']} ({len(self.items)} items)")
-            status, summary = self.run_turn(interactive=False)
-            self.finish(status, summary)
-            return 1 if status in ("error", "stopped_usage_limit") else 0
+            try:
+                resumed = self.start()
+                if not resumed:
+                    tf = self.h / "task.md"
+                    task = tf.read_text(encoding="utf-8") if tf.exists() else "No task given."
+                    self.items = [self.provider.user([{"type": "input_text", "text": task}])]
+                    self.save_transcript()
+                    self.log(f"start: model={self.cfg['model']} effort={self.cfg['reasoning_effort']} "
+                             f"api={self.cfg['api_base']}")
+                else:
+                    self.log(f"resumed at turn {self.meta['turn']} ({len(self.items)} items)")
+                status, summary = self.run_turn(interactive=False)
+                self.finish(status, summary)
+                return 1 if status in ("error", "stopped_usage_limit") else 0
+            finally:
+                self.close()
+
+    def close(self) -> None:
+        """Release helper processes owned by this agent."""
+        if self._powershell_runner is not None:
+            self._powershell_runner.close()
 
     def add_user_context(self, text: str) -> None:
         """Interactive, between turns: something the person shares without asking for a turn (e.g. `!command`)."""

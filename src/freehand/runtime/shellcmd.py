@@ -233,6 +233,8 @@ class PowerShellRunner:
             raise PowerShellRunnerError("persistent PowerShell runner is closed")
         if self.proc is not None and self.proc.poll() is None:
             return
+        cleanup_invocation(self.script_file)
+        self.script_file = None
         fd, name = tempfile.mkstemp(prefix="freehand-runner-", suffix=".ps1")
         self.script_file = Path(name)
         with os.fdopen(fd, "wb") as f:

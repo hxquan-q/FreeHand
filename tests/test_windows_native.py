@@ -152,6 +152,23 @@ def test_windows_persistent_powershell_cancellation_recovers(tmp_path):
         runner.close()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows persistent PowerShell runner lifecycle")
+def test_windows_persistent_powershell_cleans_the_script_of_an_exited_runner(tmp_path):
+    runner = shellcmd.PowerShellRunner(str(tmp_path), dict(os.environ))
+    try:
+        runner.ensure()
+        assert runner.proc is not None and runner.script_file is not None
+        first = runner.script_file
+        assert first.exists()
+        shellcmd.kill_process_tree(runner.proc)
+        runner.proc.wait(timeout=5)
+        runner.ensure()
+        assert not first.exists()
+        assert runner.script_file is not None and runner.script_file != first and runner.script_file.exists()
+    finally:
+        runner.close()
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows process-tree termination")
 def test_windows_timeout_kills_the_powershell_process_tree(tmp_path):
     pid_file = tmp_path / "child.pid"

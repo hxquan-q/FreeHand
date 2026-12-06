@@ -116,7 +116,7 @@ def test_bash_can_use_the_experimental_persistent_powershell_runner(tmp_path):
         agent = load_runtime(h).Agent(h)
         assert agent.run() == 0
         assert agent._powershell_runner is not None
-        agent._powershell_runner.close()
+        assert agent._powershell_runner.closed
     finally:
         srv.close()
     out = next(i["output"] for i in transcript(h) if i.get("type") == "function_call_output")

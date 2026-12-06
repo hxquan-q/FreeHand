@@ -636,6 +636,7 @@ class Hub:
         c.emit({"type": "deleted"})                     # a page open on it elsewhere moves on, and says why
         c.closed = True
         c.suggestions.cancel()
+        c.agent.close()
         with self.lock:
             self.controllers.pop(sid, None)
         trash = auth.home() / "trash"
