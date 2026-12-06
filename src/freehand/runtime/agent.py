@@ -577,6 +577,8 @@ TERMINAL_REDRAW_MAX_COLUMN = 100_000
 
 
 def terminal_char_width(ch: str) -> int:
+    if unicodedata.combining(ch):
+        return 0
     return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
 
 
@@ -599,7 +601,7 @@ def terminal_line(line: str) -> str:
         if index >= len(cells):
             return
         start = index - 1 if cells[index] == "" and index else index
-        width = terminal_char_width(cells[start]) if start >= 0 and cells[start] else 1
+        width = terminal_char_width(cells[start][0]) if start >= 0 and cells[start] else 1
         for i in range(start, min(start + width, len(cells))):
             cells[i] = " "
 
@@ -607,6 +609,13 @@ def terminal_line(line: str) -> str:
         nonlocal pos
         for ch in part:
             width = terminal_char_width(ch)
+            if width == 0:
+                target = pos - 1
+                if target >= 0 and target < len(cells):
+                    if cells[target] == "" and target:
+                        target -= 1
+                    cells[target] += ch
+                continue
             if pos + width > len(cells):
                 cells.extend(" " * (pos + width - len(cells)))
             for i in range(pos, pos + width):
@@ -641,10 +650,11 @@ def terminal_line(line: str) -> str:
         elif sequence.startswith("\x1b[") and sequence.endswith("K"):
             mode = sequence[2:-1] or "0"
             if mode == "0":
+                clear_cell(pos)
                 del cells[pos:]
             elif mode == "1":
                 for i in range(min(pos + 1, len(cells))):
-                    cells[i] = " "
+                    clear_cell(i)
             elif mode == "2":
                 cells.clear()
         at = match.end()

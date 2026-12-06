@@ -56,6 +56,8 @@ def test_terminal_output_text_removes_controls_and_redrawn_frames(tmp_path):
     assert mod.terminal_output_text("abc\x1b[1GXY\x1b[Kdone") == "XYdone"
     assert mod.terminal_line("你ab\r\x1b[4GX") == "你aX"
     assert mod.terminal_line("你\r\x1b[2GX") == " X"
+    assert mod.terminal_line("カ\u3099x\r\x1b[3GY") == "カ\u3099Y"
+    assert mod.terminal_line("你\x1b[2G\x1b[1Kx") == " x"
     far = mod.terminal_line("x\r\x1b[999999999Gy")
     assert len(far) <= mod.TERMINAL_REDRAW_MAX_COLUMN + 1 and far.endswith("y")
     assert mod.terminal_output_text("one\r\ntwo") == "one\ntwo"
