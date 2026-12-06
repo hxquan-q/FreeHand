@@ -47,9 +47,10 @@ replaced by defaults and never written over.
 `model`, `api_base`, `api_key_env`, `auth`, `request_extra` and `service_tier` belong to the `provider` in the same
 file; a session started with another `--provider` does not take them.
 
-`powershell_persistent` avoids most Windows PowerShell process-start latency after the first command. It is off while
-experimental: PowerShell errors are formatted more simply, output is returned when the command finishes rather than
-streamed, and commands using `exit` or direct .NET Console output still run in a separate process.
+`powershell_persistent` starts its host while the first model reply is in flight, then avoids most Windows PowerShell
+process-start latency for each command. It is off while experimental: PowerShell errors are formatted more simply, output
+is returned when the command finishes rather than streamed, native stdout/stderr ordering is best-effort, and commands
+using `exit` or direct .NET Console output still run in a separate process.
 
 ### Models settings (web and desktop)
 

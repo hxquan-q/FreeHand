@@ -51,17 +51,32 @@ def test_shell_invocation_reports_the_command_exit_code_and_unicode_output(tmp_p
     assert "native-你好" in done.stdout.decode("utf-8", "replace")
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows persistent PowerShell prewarm")
+def test_windows_persistent_powershell_prewarm_starts_the_host_without_a_command(tmp_path):
+    runner = shellcmd.PowerShellRunner(str(tmp_path), dict(os.environ))
+    try:
+        runner.prewarm()
+        assert runner.proc is not None and runner.proc.poll() is None
+        assert runner.script_file is not None and runner.script_file.exists()
+    finally:
+        runner.close()
+    assert runner.proc is None
+    assert runner.script_file is None
+
+
 @pytest.mark.skipif(os.name != "nt", reason="Windows persistent PowerShell runner")
 def test_windows_persistent_powershell_isolates_commands_and_preserves_results(tmp_path):
     runner = shellcmd.PowerShellRunner(str(tmp_path), dict(os.environ))
     try:
         out, rc = runner.run('Write-Output "persistent-你好"', 20)
-        assert rc == 0 and "persistent-你好" in out.decode("utf-8", "replace")
+        text = out.decode("utf-8", "replace")
+        assert rc == 0 and "persistent-你好" in text and "warmup" not in text
 
-        native = "python -c \"import sys; sys.stdout.write('out'); sys.stderr.write('err'); sys.exit(7)\""
+        native = ("python -c \"import sys; sys.stdout.write('out'); sys.stdout.flush(); "
+                  "sys.stderr.write('err'); sys.exit(7)\"")
         out, rc = runner.run(native, 20)
         text = out.decode("utf-8", "replace")
-        assert rc == 7 and text.index("out") < text.index("err")
+        assert rc == 7 and "out" in text and "err" in text
         native_unicode = "python -c \"import sys; sys.stdout.buffer.write('native-你好'.encode('utf8'))\""
         assert "native-你好" in runner.run(native_unicode, 20)[0].decode("utf-8", "replace")
 

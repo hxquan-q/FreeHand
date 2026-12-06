@@ -131,7 +131,8 @@ def test_bash_persistent_powershell_falls_back_for_exit_statements(tmp_path):
         h = make_session(tmp_path, srv.url, powershell_persistent=True)
         agent = load_runtime(h).Agent(h)
         assert agent.run() == 0
-        assert agent._powershell_runner is None
+        assert agent._powershell_runner is not None
+        assert agent._powershell_runner.closed
     finally:
         srv.close()
     out = next(i["output"] for i in transcript(h) if i.get("type") == "function_call_output")
@@ -146,11 +147,32 @@ def test_bash_persistent_powershell_falls_back_for_console_api(tmp_path):
         h = make_session(tmp_path, srv.url, powershell_persistent=True)
         agent = load_runtime(h).Agent(h)
         assert agent.run() == 0
-        assert agent._powershell_runner is None
+        assert agent._powershell_runner is not None
+        assert agent._powershell_runner.closed
     finally:
         srv.close()
     out = next(i["output"] for i in transcript(h) if i.get("type") == "function_call_output")
     assert "console-fallback" in out and "[exit 0" in out
+
+
+def test_run_turn_prewarms_persistent_powershell_before_calling_the_model(tmp_path):
+    srv = FakeResponses([[say("done")]])
+    try:
+        h = make_session(tmp_path, srv.url, powershell_persistent=True)
+        agent = load_runtime(h).Agent(h)
+        events = []
+        original_call_model = agent.call_model
+        agent.prewarm_powershell = lambda: events.append("prewarm")
+
+        def call_model():
+            events.append("model")
+            return original_call_model()
+
+        agent.call_model = call_model
+        assert agent.run() == 0
+    finally:
+        srv.close()
+    assert events[:2] == ["prewarm", "model"]
 
 
 def test_loop_runs_bash_then_finishes_and_carries_reasoning(tmp_path):

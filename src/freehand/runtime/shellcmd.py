@@ -95,6 +95,27 @@ function Restore-InitialEnvironment {
   }
 }
 
+$encodingSetup = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; " +
+  "`$OutputEncoding = [System.Text.Encoding]::UTF8"
+$candidateRs = $null
+$warmup = $null
+try {
+  $candidateRs = [runspacefactory]::CreateRunspace()
+  $candidateRs.Open()
+  $warmup = [powershell]::Create()
+  $warmup.Runspace = $candidateRs
+  [void]$warmup.AddScript($encodingSetup + "; Write-Output 'warmup' | Out-String")
+  [void]$warmup.Invoke()
+} catch {
+  # A failed warm-up must not disable commands; they can still create their own runspace.
+} finally {
+  if ($null -ne $warmup) { $warmup.Dispose() }
+  if ($null -ne $candidateRs) {
+    $candidateRs.Close()
+    $candidateRs.Dispose()
+  }
+}
+
 while ($true) {
   $firstByte = New-Object byte[] 1
   $readHeader = $stdin.ReadAsync($firstByte, 0, 1)
@@ -120,8 +141,6 @@ while ($true) {
     $rs.Open()
     $setup = [powershell]::Create()
     $setup.Runspace = $rs
-    $encodingSetup = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; " +
-      "`$OutputEncoding = [System.Text.Encoding]::UTF8"
     [void]$setup.AddScript($encodingSetup)
     [void]$setup.Invoke()
     $setup.Dispose()
@@ -206,8 +225,9 @@ class PowerShellRunnerError(Exception):
 class PowerShellRunner:
     """One hidden PowerShell process that executes commands in fresh runspaces.
 
-    The runner is experimental: output ordering is preserved for ordinary stdout/stderr lines, but PowerShell errors are
-    reduced to their message because the formatting host belongs to the outer runner rather than to each runspace.
+    The runner is experimental: PowerShell can reorder native stdout and stderr while merging them, and PowerShell
+    errors are reduced to their message because the formatting host belongs to the outer runner rather than each
+    runspace.
     """
 
     def __init__(self, cwd: str, env: dict[str, str]):
@@ -223,6 +243,11 @@ class PowerShellRunner:
         self._ensure()
         assert self.proc is not None
         return self.proc
+
+    def prewarm(self) -> None:
+        """Start the host process without running a command, so startup overlaps other work."""
+        with self.lock:
+            self._ensure()
 
     def kill(self) -> None:
         """Force-stop the runner and its child processes; the next command starts a new runner."""
