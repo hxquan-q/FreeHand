@@ -30,6 +30,11 @@ def add(client, name="Work", config=None, **extra):
     return data["id"]
 
 
+def test_persistent_powershell_setting_is_copied_to_new_sessions(tmp_path):
+    session.save_setting("powershell_persistent", True)
+    assert session.new_config(tmp_path, interactive=False)["powershell_persistent"] is True
+
+
 def test_read_only_migration_and_legacy_settings_are_preserved(client):
     session.write_settings({"provider": "openai-chat", "model": "legacy", "auth": "none",
                             "api_base": "http://localhost:9000/v1", "bash_timeout_s": 39, "unknown": "keep"})
