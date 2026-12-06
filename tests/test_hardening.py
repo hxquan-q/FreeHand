@@ -286,6 +286,58 @@ def test_deleting_a_web_session_closes_agent_helper_processes(tmp_path, isolated
     assert runner.closed
 
 
+def test_switching_terminal_sessions_closes_agent_helper_processes(tmp_path, isolated_home):
+    import io
+
+    from rich.console import Console
+
+    from freehand import ui
+
+    class Runner:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path,
+                         console=Console(file=io.StringIO(), force_terminal=False))
+    runner = Runner()
+    app.agent._powershell_runner = runner
+    app.open(session.create(tmp_path, interactive=True))
+    assert runner.closed
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows persistent PowerShell prewarm cleanup")
+def test_headless_resume_closes_a_prewarmed_powershell_runner(tmp_path, isolated_home, monkeypatch):
+    import io
+
+    from rich.console import Console
+
+    from freehand import ui
+
+    closed = []
+
+    class Runner:
+        def __init__(self, cwd, env):
+            self.closed = False
+
+        def prewarm(self):
+            pass
+
+        def close(self):
+            self.closed = True
+            closed.append(self.closed)
+
+    monkeypatch.setattr(runtime._shellcmd, "PowerShellRunner", Runner)
+    srv = FakeResponses([[say("done")]])
+    try:
+        h = make_session(tmp_path, srv.url, powershell_persistent=True)
+        ui.run_headless(h, console=Console(file=io.StringIO(), force_terminal=False), message="go")
+    finally:
+        srv.close()
+    assert closed == [True]
+
+
 @pytest.mark.parametrize("web", [False, True], ids=["cli", "web"])
 def test_gc_retention_starts_when_session_moves_to_trash(web, tmp_path, isolated_home):
     if web:
