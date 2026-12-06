@@ -4589,17 +4589,21 @@ function pickModelAndEffort() {
       // Loading groups reserve their space once, so a late answer cannot move a row under the pointer. Groups
       // already known to need setup have no such growth ahead: size them to their note instead of leaving a blank.
       reserveGroups ||= groupOrder.some((connection) => groupData.get(connection.id)?.state === "loading");
-      const budget = room - fixed;
+      const budget = Math.max(0, room - fixed);
+      const listFloor = Math.min(120, budget);
+      const groupLimit = Math.max(0, Math.min(220, budget - listFloor));
+      let groupHeight = groupLimit;
       if (reserveGroups) {
         groups.style.maxHeight = "";
-        groups.style.height = `${Math.max(0, Math.min(220, budget - 120))}px`;
+        groups.style.height = `${groupLimit}px`;
       } else {
         groups.style.height = "auto";
-        groups.style.maxHeight = `${Math.max(0, Math.min(220, budget - 120))}px`;
+        groups.style.maxHeight = `${groupLimit}px`;
+        groupHeight = Math.min(groups.scrollHeight, groupLimit);
       }
-      list.style.maxHeight = `${Math.max(120, Math.min(340, budget - groups.offsetHeight))}px`;
+      list.style.maxHeight = `${Math.max(0, Math.min(340, budget - groupHeight))}px`;
     } else {
-      list.style.maxHeight = `${Math.max(120, Math.min(340, room - fixed))}px`;
+      list.style.maxHeight = `${Math.max(0, Math.min(340, room - fixed))}px`;
     }
     const below = box.bottom + 6 + pop.offsetHeight < innerHeight;
     const left = Math.min(Math.max(box.right - pop.offsetWidth, 8), innerWidth - pop.offsetWidth - 8);

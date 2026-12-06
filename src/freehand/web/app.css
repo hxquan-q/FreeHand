@@ -669,8 +669,8 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .pop.models .model-list button .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pop.models .model-list button:hover { background: none; }
 .pop.models .model-list button.on { background: var(--hover); }
-.pop.models .model-groups { min-height: 0; overflow-y: auto; overscroll-behavior: contain; max-height: 220px;
-  display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
+.pop.models .model-groups { flex: none; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  max-height: 220px; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
 .pop.models .model-group { display: flex; flex-direction: column; gap: 1px; }
 .pop.models .model-groups button { justify-content: space-between; min-height: 29px; padding: 5px 10px; }
 .pop.models .model-groups button .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

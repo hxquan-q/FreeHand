@@ -652,7 +652,9 @@ def test_short_windows_keep_the_panel_off_the_chip(client, chrome_page, monkeypa
     new_page(page)
     geo = ("(() => { const r = (n) => n && n.getBoundingClientRect();"
            " const chip = r(document.getElementById('model')), pop = r(document.querySelector('.pop.models'));"
-           " return {pop_bottom: pop.bottom, chip_top: chip.top, vh: innerHeight}; })()")
+           " const groups = document.querySelector('.model-groups');"
+           " return {pop_bottom: pop.bottom, chip_top: chip.top, vh: innerHeight,"
+           " groups: r(groups).height, groups_fixed: parseFloat(groups.style.height)}; })()")
     for w, h in ((1280, 600), (1280, 500), (1280, 440)):
         page.set_viewport(w, h)
         page.eval("closeMenus()")
@@ -662,6 +664,7 @@ def test_short_windows_keep_the_panel_off_the_chip(client, chrome_page, monkeypa
         out = page.eval(geo)
         assert out["pop_bottom"] <= out["chip_top"] + 1, (w, h, out)   # the panel never covers the chip
         assert out["pop_bottom"] <= out["vh"], (w, h, out)             # and never runs off screen
+        assert abs(out["groups"] - out["groups_fixed"]) <= 2, (w, h, out)  # long lists cannot squeeze groups away
     clean(page)
 
 
