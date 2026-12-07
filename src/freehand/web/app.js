@@ -4578,7 +4578,9 @@ function pickModelAndEffort() {
   pop.append(search, list, efforts);
   const place = () => {
     const box = anchor.getBoundingClientRect();
-    const room = Math.max(box.top, innerHeight - box.bottom) - 16;
+    const composer = anchor.closest("#composer")?.getBoundingClientRect();
+    const topEdge = composer?.top ?? box.top;
+    const room = Math.max(topEdge, innerHeight - box.bottom) - 16;
     pop.style.maxHeight = `${Math.max(80, room)}px`;
     const popStyle = getComputedStyle(pop);
     const fixed = search.offsetHeight + efforts.offsetHeight
@@ -4608,7 +4610,7 @@ function pickModelAndEffort() {
     const below = box.bottom + 6 + pop.offsetHeight < innerHeight;
     const left = Math.min(Math.max(box.right - pop.offsetWidth, 8), innerWidth - pop.offsetWidth - 8);
     pop.style.left = `${left}px`;
-    pop.style.top = `${below ? box.bottom + 6 : Math.max(box.top - pop.offsetHeight - 6, 8)}px`;
+    pop.style.top = `${below ? box.bottom + 6 : Math.max(topEdge - pop.offsetHeight - 6, 8)}px`;
     growFrom(pop, box, left, below);
   };
   draw();

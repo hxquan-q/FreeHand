@@ -654,9 +654,9 @@ def test_short_windows_keep_the_panel_off_the_chip(client, chrome_page, monkeypa
     new_page(page)
     geo = ("(() => { const r = (n) => n && n.getBoundingClientRect();"
            " const chip = r(document.getElementById('model')), pop = r(document.querySelector('.pop.models'));"
-           " const groups = document.querySelector('.model-groups');"
-           " return {pop_bottom: pop.bottom, chip_top: chip.top, pop_top: pop.top, chip_bottom: chip.bottom,"
-           " vh: innerHeight, groups: r(groups).height, groups_fixed: parseFloat(groups.style.height)}; })()")
+           " const groups = document.querySelector('.model-groups'), composer = r(document.getElementById('composer'));"
+           " return {pop_bottom: pop.bottom, composer_top: composer.top, vh: innerHeight,"
+           " groups: r(groups).height, groups_fixed: parseFloat(groups.style.height)}; })()")
     for w, h in ((1280, 600), (1280, 500), (1280, 440)):
         page.set_viewport(w, h)
         page.eval("closeMenus()")
@@ -664,10 +664,10 @@ def test_short_windows_keep_the_panel_off_the_chip(client, chrome_page, monkeypa
         page.wait_for("!view.modelsLoading && document.querySelectorAll('.model-groups button').length === 6")
         time.sleep(0.4)
         out = page.eval(geo)
-        assert out["pop_bottom"] <= out["chip_top"] + 1, (w, h, out)   # the panel never covers the chip
-        assert out["pop_bottom"] <= out["vh"], (w, h, out)             # and never runs off screen
+        assert out["pop_bottom"] <= out["composer_top"] + 1, (w, h, out)   # the panel never covers the composer
+        assert out["pop_bottom"] <= out["vh"], (w, h, out)                  # and never runs off screen
         assert abs(out["groups"] - out["groups_fixed"]) <= 2, (w, h, out)  # long lists cannot squeeze groups away
-        assert abs((out["chip_top"] - out["pop_bottom"]) - 6) <= 2, (w, h, out)
+        assert abs((out["composer_top"] - out["pop_bottom"]) - 6) <= 2, (w, h, out)
     clean(page)
 
 
