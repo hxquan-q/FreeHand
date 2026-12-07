@@ -4579,20 +4579,27 @@ function pickModelAndEffort() {
   const place = () => {
     const box = anchor.getBoundingClientRect();
     const composer = anchor.closest("#composer")?.getBoundingClientRect();
-    const topEdge = composer?.top ?? box.top;
-    const room = Math.max(topEdge, innerHeight - box.bottom) - 16;
+    let topEdge = composer?.top ?? box.top;
+    let room = Math.max(topEdge, innerHeight - box.bottom) - 16;
     pop.style.maxHeight = `${Math.max(80, room)}px`;
     const popStyle = getComputedStyle(pop);
     const fixed = search.offsetHeight + efforts.offsetHeight
       + parseFloat(popStyle.paddingTop) + parseFloat(popStyle.paddingBottom)
       + parseFloat(popStyle.borderTopWidth) + parseFloat(popStyle.borderBottomWidth)
       + (parseFloat(popStyle.rowGap) || 0) * Math.max(0, pop.childElementCount - 1);
+    // A tall draft can leave only a sliver above the form. Keeping it clear then makes both model lists unusable,
+    // so only in that cramped case fall back to the chip's own larger space above the composer.
+    if (composer && groupOrder.length && room < fixed + 120 && box.top > topEdge) {
+      topEdge = box.top;
+      room = Math.max(topEdge, innerHeight - box.bottom) - 16;
+      pop.style.maxHeight = `${Math.max(80, room)}px`;
+    }
     if (groupOrder.length) {
       // Loading groups reserve their space once, so a late answer cannot move a row under the pointer. Groups
       // already known to need setup have no such growth ahead: size them to their note instead of leaving a blank.
       reserveGroups ||= groupOrder.some((connection) => groupData.get(connection.id)?.state === "loading");
       const budget = Math.max(0, room - fixed);
-      const listFloor = Math.min(120, budget);
+      const listFloor = Math.min(120, budget * 0.55);
       const groupLimit = Math.max(0, Math.min(220, budget - listFloor));
       let groupHeight = groupLimit;
       if (reserveGroups) {

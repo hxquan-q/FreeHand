@@ -671,6 +671,28 @@ def test_short_windows_keep_the_panel_off_the_chip(client, chrome_page, monkeypa
     clean(page)
 
 
+def test_a_tall_draft_keeps_other_connections_visible(client, chrome_page, monkeypatch):
+    page = chrome_page
+    a, b, c = services(client, monkeypatch)
+    monkeypatch.setenv(f"FREEHAND_CONNECTION_{a.upper()}_API_KEY", "fake-env")
+    start(page, client, wb.create(client))
+    new_page(page)
+    page.set_viewport(1280, 500)
+    page.eval("const ta = document.getElementById('input');"
+              " ta.value = Array(12).fill('a tall draft').join('\\n'); grow()")
+    page.eval("document.getElementById('model').click()")
+    page.wait_for("!view.modelsLoading && document.querySelectorAll('.model-groups button').length === 6")
+    time.sleep(0.4)
+    out = page.eval("(() => { const pop = document.querySelector('.pop.models').getBoundingClientRect();"
+                    " const groups = document.querySelector('.model-groups').getBoundingClientRect();"
+                    " const visible = [...document.querySelectorAll('.model-groups button')].filter((b) => {"
+                    " const r = b.getBoundingClientRect(); return r.bottom > pop.top && r.top < pop.bottom; }).length;"
+                    " return {groups: groups.height, visible, pop: pop.height, top: pop.top, vh: innerHeight}; })()")
+    assert out["groups"] >= 48, out
+    assert out["visible"] >= 1, out
+    clean(page)
+
+
 def test_namesake_options_are_distinguished_by_their_group(client, chrome_page, monkeypatch):
     page = chrome_page
     a, b, c = services(client, monkeypatch)
