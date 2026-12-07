@@ -657,19 +657,22 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .pop.branches-menu .branch-list { min-height: 0; max-height: 320px; overflow-y: auto; overscroll-behavior: contain; }
 .pop.branches-menu .empty { color: var(--muted); font-size: 13px; padding: 10px; margin: 0; }
 /* the model chip's panel: a search, the models, the effort */
-.pop.models { width: min(340px, calc(100vw - 16px)); padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.pop.models { width: min(400px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 6px;
+              display: flex; flex-direction: column; gap: 4px; overflow: hidden; }
 .pop.models input { width: 100%; padding: 7px 10px; border: 1px solid var(--hair); border-radius: 7px;
                     background: var(--bg); color: var(--ink); font: inherit; font-size: 13px; outline: none; }
 .pop.models input:focus { border-color: var(--muted); box-shadow: var(--ring); }
-.pop.models .model-list { overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
-.pop.models .model-list button { justify-content: space-between; padding: 6px 10px; }
+.pop.models input, .pop.models .efforts { flex: none; }
+.pop.models .model-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex;
+                          flex-direction: column; gap: 1px; }
+.pop.models .model-list button { justify-content: space-between; min-height: 29px; padding: 5px 10px; }
 .pop.models .model-list button .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pop.models .model-list button:hover { background: none; }
 .pop.models .model-list button.on { background: var(--hover); }
-.pop.models .model-groups { overflow-y: auto; overscroll-behavior: contain; max-height: 220px;
-  display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
-.pop.models .model-group { display: flex; flex-direction: column; }
-.pop.models .model-groups button { justify-content: space-between; padding: 6px 10px; }
+.pop.models .model-groups { flex: none; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  max-height: 220px; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
+.pop.models .model-group { display: flex; flex-direction: column; gap: 1px; }
+.pop.models .model-groups button { justify-content: space-between; min-height: 29px; padding: 5px 10px; }
 .pop.models .model-groups button .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pop.models .model-groups button:hover { background: none; }
 .pop.models .model-groups button.on { background: var(--hover); }
@@ -677,11 +680,11 @@ code.math.display.m-src { display: block; text-align: left; padding: 8px 12px; b
 .pop.models .model-list button.current { font-weight: 600; }
 .pop.models .model-list .i { width: 15px; height: 15px; flex: none; color: var(--violet); }
 .pop.models .empty { color: var(--muted); font-size: 13px; padding: 10px; margin: 0; }
-.pop.models .efforts { border-top: 1px solid var(--hair); padding: 6px 4px 2px; }
+.pop.models .efforts { border-top: 1px solid var(--hair); padding: 7px 4px 3px; }
 .pop.models .efforts .sub { display: block; padding: 0 6px 6px; }
 .pop.models .seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); }
-.pop.models .seg button { flex: 1; justify-content: center; padding: 4px 0; font-size: 12.5px; border-radius: 6px;
-                          color: var(--muted); }
+.pop.models .seg button { flex: 1; justify-content: center; min-width: 0; padding: 4px 6px; font-size: 12.5px;
+                          border-radius: 6px; color: var(--muted); white-space: nowrap; }
 .pop.models .seg button:hover { background: none; color: var(--ink); }
 .pop.models .seg button.on { background: var(--raised); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.18); }
 

@@ -4392,7 +4392,7 @@ function pickModelAndEffort() {
   list.setAttribute("aria-label", "Models");
   const groups = el("div", "model-groups");        // appended (role, label and all) only when there are groups
   groups.id = "model-groups";
-  let shown = [], at = -1, lastQuery = null, seq = 0;
+  let shown = [], at = -1, lastQuery = null, seq = 0, reserveGroups = false;
   let groupOrder = [];                                // the other saved connections, in the overview's order
   const groupData = new Map();                        // connection id -> what its group shows, once it answered
   // a star on each model, as bookmarks have it: on the row under the pointer, and kept in sight once starred.
@@ -4578,22 +4578,46 @@ function pickModelAndEffort() {
   pop.append(search, list, efforts);
   const place = () => {
     const box = anchor.getBoundingClientRect();
-    const room = Math.max(box.top, innerHeight - box.bottom) - 16;
+    const composer = anchor.closest("#composer")?.getBoundingClientRect();
+    let topEdge = composer?.top ?? box.top;
+    let room = Math.max(topEdge, innerHeight - box.bottom) - 16;
+    pop.style.maxHeight = `${Math.max(80, room)}px`;
+    const popStyle = getComputedStyle(pop);
+    const fixed = search.offsetHeight + efforts.offsetHeight
+      + parseFloat(popStyle.paddingTop) + parseFloat(popStyle.paddingBottom)
+      + parseFloat(popStyle.borderTopWidth) + parseFloat(popStyle.borderBottomWidth)
+      + (parseFloat(popStyle.rowGap) || 0) * Math.max(0, pop.childElementCount - 1);
+    // A tall draft can leave only a sliver above the form. Keeping it clear then makes both model lists unusable,
+    // so only in that cramped case fall back to the chip's own larger space above the composer.
+    if (composer && groupOrder.length && room < fixed + 120 && box.top > topEdge) {
+      topEdge = box.top;
+      room = Math.max(topEdge, innerHeight - box.bottom) - 16;
+      pop.style.maxHeight = `${Math.max(80, room)}px`;
+    }
     if (groupOrder.length) {
-      // With groups, both boxes share the room: the list keeps at least 120px and the groups get the rest, up to
-      // 220px. Their heights are fixed from here on, so the panel's size and position stay put while the groups
-      // load and answers only fill the reserved space.
-      const fixed = pop.offsetHeight - list.offsetHeight - groups.offsetHeight;
-      const budget = room - fixed;
-      groups.style.height = `${Math.max(0, Math.min(220, budget - 120))}px`;
-      list.style.maxHeight = `${Math.max(120, Math.min(340, budget - groups.offsetHeight))}px`;
+      // Loading groups reserve their space once, so a late answer cannot move a row under the pointer. Groups
+      // already known to need setup have no such growth ahead: size them to their note instead of leaving a blank.
+      reserveGroups ||= groupOrder.some((connection) => groupData.get(connection.id)?.state === "loading");
+      const budget = Math.max(0, room - fixed);
+      const listFloor = Math.min(120, budget * 0.55);
+      const groupLimit = Math.max(0, Math.min(220, budget - listFloor));
+      let groupHeight = groupLimit;
+      if (reserveGroups) {
+        groups.style.maxHeight = "";
+        groups.style.height = `${groupLimit}px`;
+      } else {
+        groups.style.height = "auto";
+        groups.style.maxHeight = `${groupLimit}px`;
+        groupHeight = Math.min(groups.scrollHeight, groupLimit);
+      }
+      list.style.maxHeight = `${Math.max(0, Math.min(340, budget - groupHeight))}px`;
     } else {
-      list.style.maxHeight = `${Math.max(120, Math.min(340, room - (pop.offsetHeight - list.offsetHeight)))}px`;
+      list.style.maxHeight = `${Math.max(0, Math.min(340, room - fixed))}px`;
     }
     const below = box.bottom + 6 + pop.offsetHeight < innerHeight;
     const left = Math.min(Math.max(box.right - pop.offsetWidth, 8), innerWidth - pop.offsetWidth - 8);
     pop.style.left = `${left}px`;
-    pop.style.top = `${below ? box.bottom + 6 : Math.max(box.top - pop.offsetHeight - 6, 8)}px`;
+    pop.style.top = `${below ? box.bottom + 6 : Math.max(topEdge - pop.offsetHeight - 6, 8)}px`;
     growFrom(pop, box, left, below);
   };
   draw();
